@@ -1,0 +1,122 @@
+{
+  "evaluated_at": "2026-12-08T15:13:24Z",
+  "model_id": "minpeter/koasr-nano-450m",
+  "transcript_mode": "clean",
+  "results": {
+    "silence_gate": {
+      "sil_auto_150_hallucinations": 0,
+      "sil_ko_40_hallucinations": 0,
+      "sil_ctx_100_hallucinations": 0,
+      "hard_gate_pass": true,
+      "auto_examples": [],
+      "ko_examples": [],
+      "ctx_examples": []
+    },
+    "airpods44_holdout": {
+      "clips": 53,
+      "cer_pct": 9.063,
+      "cjk_leaks": 0,
+      "cjk_examples": [],
+      "by_source_cer_pct": {
+        "x1c_airpods27": 8.29,
+        "x1c_airpods46_batch2": 9.835
+      }
+    },
+    "x1c_builtin_20261208": {
+      "ko_cs_clips": 25,
+      "ko_cs_cer_pct": 6.38,
+      "ko_cs_cjk_leaks": 0,
+      "ko_cs_cjk_examples": [],
+      "en_accent_clips": 12,
+      "en_accent_auto_cer_pct": 7.77,
+      "en_accent_en_cer_pct": 7.77
+    },
+    "teamuniva_16k_8k": {
+      "clips": 1395,
+      "cer_16k_pct": 3.554,
+      "kocer_16k_pct": 2.788,
+      "cjk_leaks": 0,
+      "by_subset_cer_16k_pct": {
+        "common_voice_ko": {
+          "clips": 564,
+          "cer_pct": 6.034,
+          "kocer_pct": 5.656
+        },
+        "fleurs_ko": {
+          "clips": 382,
+          "cer_pct": 2.449,
+          "kocer_pct": 1.178
+        },
+        "zeroth": {
+          "clips": 449,
+          "cer_pct": 3.083,
+          "kocer_pct": 2.546
+        }
+      },
+      "cer_8k_pct": 3.925,
+      "kocer_8k_pct": 3.192
+    },
+    "google_svq_holdout": {
+      "clips": 1084,
+      "cer_pct": 3.571,
+      "cjk_leaks": 0,
+      "cjk_examples": [],
+      "by_source_cer_pct": {
+        "google_svq_background_speech": 5.125,
+        "google_svq_clean": 4.271,
+        "google_svq_media_noise": 2.165,
+        "google_svq_traffic_noise": 2.447
+      }
+    },
+    "hike_codeswitch": {
+      "clips": 1121,
+      "cer_16k_pct": 16.422,
+      "kocer_16k_pct": 17.008,
+      "cjk_leaks": 0,
+      "by_subset_cer_16k_pct": {
+        "test-00000-of-00001": {
+          "clips": 1121,
+          "cer_pct": 16.422,
+          "kocer_pct": 17.008
+        }
+      }
+    },
+    "personal_names_3part": {
+      "total_eval_utterances": 69,
+      "total_target_names": 74,
+      "gate_5A_zero_hint": {
+        "exact_name_recall_pct": 75.68,
+        "name_span_jamo_cer_pct": 7.48,
+        "sentence_cer_pct": 6.055
+      },
+      "gate_5B_biased_20_distractors": {
+        "exact_name_recall_pct": 75.68,
+        "name_span_jamo_cer_pct": 7.48,
+        "sentence_cer_pct": 6.055
+      },
+      "gate_5C_anti_context_false_trigger": {
+        "evaluated_0match_clips": 200,
+        "false_triggers": 0,
+        "false_trigger_rate_pct": 0.0,
+        "examples": []
+      },
+      "by_category_recall_pct": {
+        "real_airpods_user": {
+          "names": 7,
+          "zero_hint_recall_pct": 71.4,
+          "biased_20_recall_pct": 71.4
+        },
+        "real_human_corpus": {
+          "names": 67,
+          "zero_hint_recall_pct": 76.1,
+          "biased_20_recall_pct": 76.1
+        }
+      },
+      "sample_biasing_wins": []
+    }
+  },
+  "elapsed_s": 1559.0,
+  "checkpoint_tag": "v3.5-grandslam-c",
+  "license": "apache-2.0",
+  "base_model": "CohereLabs/cohere-transcribe-2.0-nano"
+}
