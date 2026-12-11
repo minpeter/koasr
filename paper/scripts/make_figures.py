@@ -239,10 +239,10 @@ def make_fig1_pipeline() -> None:
     ax.text(
         6.7,
         6.20,
-        "KoASR-Nano-450M: Zero-Regression 3-Stage Distillation, GRPO-MWER & 4-Way Script-Aware Merge",
+        "KoASR-Nano-450M V4: Commercial-Safe 4-Stage Distillation, Anti-Loop GRPO, Script-Aware Merge & 10ms Alignment",
         ha="center",
         va="center",
-        fontsize=10.6,
+        fontsize=10.0,
         fontweight="bold",
         color=PALETTE["ink"],
     )
@@ -261,21 +261,21 @@ def make_fig1_pipeline() -> None:
         card_y,
         card_w,
         card_h,
-        header="1. Commercial-Safe Corpus\n(52,215 Curated Clips)",
+        header="1. Commercial-Safe Corpus\n(93,094 Clips / 241.1 h)",
         header_color="#1D4ED8",
         fill_color="#F8FAFF",
         border_color="#3B82F6",
         body_lines=[
             ("100% Apache / CC-BY / CC0 / PD", True),
-            ("• 0% AI Hub · 0% CC-BY-NC", False),
-            ("• 0% benchmark holdout leakage", False),
-            ("• Public: Zeroth, FLEURS, CV19,", False),
-            ("  SVQ (80% tr), YODAS2, MINDS-14", False),
-            ("• TAPS + Real Mic + Name Spans", False),
-            ("• EN replay: 50% en / 30% unk / 20% ko", False),
+            ("• 0% AI Hub · 0% SVQ · 0% NC/SA", False),
+            ("• 2× ZeroLeakageBlocker (19 sets)", False),
+            ("• 3+1 Open STT + Qwen3-14B-AWQ", False),
+            ("• Subseq <|clean|> (0% paraphrase)", False),
+            ("• 2,888 Human Dev (0% pseudo-GT)", False),
+            ("• EN/JA/ZH replay + 5.5k TTS Names", False),
         ],
         header_h=0.64,
-        badge="CV19 4× · Real Mic 8× · Names 3×",
+        badge="241.1h Train · 7.3h Disjoint Dev",
     )
 
     # Stage 2: Online Teacher KD
@@ -285,69 +285,69 @@ def make_fig1_pipeline() -> None:
         card_y,
         card_w,
         card_h,
-        header="2. Stage 1 & 2: Online KD\n(Cohere-2.0 2.0B Teacher)",
+        header="2. Stages 1 & 2: Online KD\n(Cohere-2.0 2.0B Teacher)",
         header_color=PALETTE["orange"],
         fill_color="#FFFBF5",
         border_color="#EA580C",
         body_lines=[
-            ("Teacher: 2.0B on clean audio", True),
-            ("Student: 450M on clean + aug", True),
-            ("• BT HFP / CVSD 8kHz & noise aug", False),
-            ("• Top-64 Logit KL (τ = 2.0)", False),
-            ("• 1024-D Projector Cosine KD", False),
-            ("• S2: Full-Vocab Base KL Anchor", False),
-            ("• 4-Tier LLRD + CJK Prob Penalty", False),
+            ("Dynamic-Duration Window-Norm", True),
+            ("• S1 (3.0 ep WSD) + S2 (1.5 ep WSD)", False),
+            ("• Frame-masked 1024-D Projector KD", False),
+            ("• Per-sample KD mask on KO <|clean|>", False),
+            ("• Lang-gated 1,347 CJK penalty", False),
+            ("• S2: Top-64 Base KL + L19–23 active", False),
+            ("• 4-Tier LLRD + no_decay on norms", False),
         ],
         header_h=0.64,
-        badge="Base: Cohere-2.0-Nano (24L / 4L)",
+        badge="J_dev: 4.58% (S1) → 4.51% (S2)",
     )
 
-    # Stage 3: Multi-Temperature GRPO-MWER
+    # Stage 3: True Detached Anti-Loop GRPO
     draw_card(
         ax,
         xs[2],
         card_y,
         card_w,
         card_h,
-        header="3. Stage 3: On-Policy\nMulti-Temp GRPO-MWER",
+        header="3. Stage 3: True Detached\nAnti-Loop GRPO (800 stp)",
         header_color=PALETTE["purple"],
         fill_color="#FCF8FF",
         border_color="#8B5CF6",
         body_lines=[
-            ("Frozen Enc · Cached Enc States", True),
-            ("• 1 greedy + 5 sampled rollouts", False),
-            ("• Multi-temp group advantage", False),
-            ("Direct 5-Gate Composite Cost:", True),
-            ("• 0.55 kocer + 0.45 Raw CER", False),
-            ("• +0.35 EN-span + 0.45 Name Jamo", False),
-            ("• +2.0 CJK + Silence + CE/KL Reg", False),
+            ("Frozen Enc · G = 7 Multi-Temp", True),
+            ("• Detached standardized advantage", False),
+            ("• Omit [eos_id] on truncated rollouts", False),
+            ("• Multi-prompt (<|ko|>/<|en|>/<|unk|>)", False),
+            ("• KoCER/WER + Loop + CJK Cost", False),
+            ("• Top-64 S2 KL Anchor (β_KL=0.04)", False),
+            ("• vs A5 SFT: -7.7pp KoPop CER", False),
         ],
         header_h=0.64,
-        badge="Checkpoints: V3-MWER & V3.5-MWER",
+        badge="Loop Collapse: 21.6% → 16.8%",
     )
 
-    # Stage 4: 4-Way Asymmetric Script-Aware Merge
+    # Stage 4: Script-Aware Merge + Post-Merge Stage 4 Alignment
     draw_card(
         ax,
         xs[3],
         card_y,
         card_w,
         card_h,
-        header="4. 4-Way Asymmetric\nScript-Aware Merge",
+        header="4. Script-Aware Merge &\nStage 4 10ms Alignment",
         header_color=PALETTE["blue"],
         fill_color="#F4F9FF",
         border_color=PALETTE["blue"],
         body_lines=[
-            ("Base · V3-S1 · V3-MW · V3.5-MW", True),
-            ("• Enc L8–23 + Proj (4-way):", True),
-            ("  0.18 / 0.70 / 0.00 / 0.12", False),
-            ("• Decoder & Hangul Rows:", True),
-            ("  0.14 / 0.30 / 0.22 / 0.34", False),
-            ("• 10,204 ASCII EN Subwords:", True),
-            ("  0.30 Base Anchor (rescaled rest)", False),
+            ("8-Cand Dev Merge (C5: J_dev 4.29%)", True),
+            ("• Enc: 0.24 / 0.11 / 0.35 / 0.30", False),
+            ("• Dec: 0.14 / 0.11 / 0.30 / 0.45", False),
+            ("• 9,946 ASCII (0.36) + 1,708 CJK (0.44)", False),
+            ("Post-Merge Stage 4 (FP32, 800 stp):", True),
+            ("• Repair CTC #8834 (505.9 → 120.6)", False),
+            ("• GGUF Q8_0 (503 MiB, 33× F32 ts.*)", False),
         ],
         header_h=0.64,
-        badge="KoASR-Nano-450M · 13/13 Zero-Reg",
+        badge="0.000% ASR Drift · 505 MiB RSS",
     )
 
     # Horizontal arrows between stages
@@ -413,10 +413,10 @@ def make_fig1_pipeline() -> None:
     # 5 crisp invariant tiles inside the bottom rail
     invariants = [
         ("Frozen Lower Enc", "Subsampler + Enc L0–7\n100% locked to Base;\nCross-Attn kept active"),
-        ("Locked 24 BatchNorms", "All 24 Conformer BN1d\npermanently in .eval()\n(0.0000 running-stat drift)"),
-        ("Tied Emb Isolation", "[16384×1024] emb/head:\n0.15× LR, weight_decay=0,\n5× True-Base L2-SP"),
-        ("RoPE & 1,347 CJK Guard", "Exact 6-tok prompt (ID 13764)\n+ 1,347 pure-Hanzi penalty\n& generation suppression"),
-        ("10ms Alignment Head", "Pretrained word-level\ntimestamp head restored\nlosslessly from Base"),
+        ("Locked 24 BatchNorms", "All 24 Conformer BN1d\npermanently in .eval()\n(0.0000 drift @ 1–59% pad)"),
+        ("Native Dual Prompts", "<|clean|>/<|verbatim|> &\n<|pnc|>/<|nopnc|> (0.000%)\nsuppress_tokens = null"),
+        ("Tied Emb & CJK Guard", "[16384×1024] emb/head:\n0.15× LR, wd=0, 5× L2-SP;\n0 CJK leaks on Korean"),
+        ("Post-Merge 10ms Align", "FP32 2.0B CTC+Bnd KD;\nCTC #8834 repaired;\nF32-pinned in GGUF Q8_0"),
     ]
     n_inv = len(invariants)
     inv_gap = 0.18
