@@ -1,0 +1,92 @@
+{
+  "model": "minpeter/koasr-pico-300m",
+  "version": "v5.1.3",
+  "license": "Apache-2.0",
+  "parameters": 308251127,
+  "architecture": "CohereAsrV2-Pruned (14L encoder / 4L decoder, tied embeddings, 33x FP32 10ms alignment head)",
+  "composite_7bench_pct": 84.16,
+  "gpu_bf16": {
+    "silence_290_dither_1e5": {
+      "auto_150": 0,
+      "ko_40": 0,
+      "ctx_auto_50": 0,
+      "ctx_ko_50": 0
+    },
+    "silence_290_zero_mel": {
+      "auto_150": 0,
+      "ko_40": 0,
+      "ctx_auto_50": 0,
+      "ctx_ko_50": 0
+    },
+    "teamuniva_16k_kocer_pct": 6.21,
+    "teamuniva_8k_kocer_pct": 7.29,
+    "hike_1121_cer_pct": 24.7,
+    "hike_ko_span_cer_pct": 37.23,
+    "hike_en_span_cer_pct": 29.12,
+    "fleurs_6lang_pct": {
+      "ko_kr": 6.42,
+      "en_us": 15.37,
+      "fr_fr": 27.79,
+      "de_de": 23.39,
+      "ja_jp": 17.24,
+      "cmn_hans_cn": 29.19
+    },
+    "fleurs_6lang_mean_pct": 19.9,
+    "gate5b_240_zero_hint_recall_pct": 65.42,
+    "gate5b_240_biased_recall_pct": 86.25,
+    "gate5b_240_hard_negative_ftr_pct": 1.0
+  },
+  "cpp_cli_gguf": {
+    "q8_0": {
+      "disk_mib": 352.85,
+      "peak_rss_mib": 429.3,
+      "combined_core_rtf": 0.82,
+      "cpp_vocabulary_60": {
+        "n_clips": 60,
+        "zero_hint_hits": 45,
+        "zero_hint_recall_pct": 75.0,
+        "biased_hits": 57,
+        "biased_recall_pct": 95.0,
+        "gain_pp": 20.0,
+        "ftr_hits": 1,
+        "ftr_pct": 1.67
+      },
+      "sha256": "04e5c5f095d452e367816079cf5b25a8ad28feac56cf3a7720666ae993da1d17"
+    },
+    "q5_k_m": {
+      "disk_mib": 263.56,
+      "peak_rss_mib": 341.28,
+      "combined_core_rtf": 1.178,
+      "cpp_vocabulary_60": {
+        "n_clips": 60,
+        "zero_hint_hits": 44,
+        "zero_hint_recall_pct": 73.33,
+        "biased_hits": 56,
+        "biased_recall_pct": 93.33,
+        "gain_pp": 20.0,
+        "ftr_hits": 1,
+        "ftr_pct": 1.67
+      },
+      "sha256": "1359b4ac4a1ca07c1ef4595bfa50416c8ea6e8ace160e7c73b22b3f27b2631f8"
+    },
+    "sha256_bf16": "e51e0b2b2bea28be3b9ff50536e79aec345c8420f3437086233194a64e60c2a8",
+    "silence_290_hallucinations": [
+      0,
+      0,
+      0
+    ],
+    "airpods_53_cer_pct": 19.13,
+    "airpods_44_cer_pct": 19.04,
+    "x1c_builtin_ko_cs_cer_pct": 12.0,
+    "x1c_builtin_en_wer_pct": 25.93,
+    "gate6a_x1c_clean_kocer_pct": 12.9,
+    "gate6a_x1c_verbatim_kocer_pct": 9.99,
+    "gate6b_481_clean_content_cer_pct": 21.95,
+    "gate6b_481_clean_excl_2_loops_cer_pct": 17.33,
+    "gate6b_481_filler_removal_pct": 77.06,
+    "gate6b_481_loops": 2,
+    "gate6b_481_cjk_kana_leaks": 0,
+    "gate5b_240_zero_hint_recall_pct": 66.25,
+    "panel40_macro_4slice_pct": 16.47
+  }
+}

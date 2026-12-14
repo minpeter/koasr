@@ -1,0 +1,31 @@
+{
+  "non_alignment_sha256": "fdb383a79d419386f5ee22b68dd8c1055e32aca3e9766f34830965135fe8e576",
+  "non_alignment_max_abs_diff": 0.0,
+  "alignment_head_fp32_tensors": 33,
+  "step0_hook_equivalence": {
+    "ts_max_abs_diff": 0.0,
+    "wb_max_abs_diff": 0.0
+  },
+  "ctc_outlier_repair": {
+    "student_median_non_outlier_norm": 120.5522,
+    "student_repaired_rows_before_norm": {
+      "8834": 119.9943
+    },
+    "student_repaired_rows_after_norm": {
+      "8834": 120.5522
+    },
+    "teacher": {
+      "median_norm": 194.7609,
+      "max_norm": 383.18,
+      "outlier_rows": []
+    }
+  },
+  "gguf_f32_pin_cli_flags": [
+    "--tensor-type",
+    "aux_ctc\\..*=f32",
+    "--tensor-type",
+    "alignment_head\\..*=f32"
+  ],
+  "steps": 450,
+  "elapsed_s": 262.47
+}

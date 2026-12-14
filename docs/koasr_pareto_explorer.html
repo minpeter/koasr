@@ -1,0 +1,724 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>KoASR V5.1.3 Unified 3-Tier Size vs. Performance Pareto Explorer</title>
+<style>
+  *, *::before, *::after { box-sizing: border-box; }
+  html, body {
+    margin: 0;
+    padding: 0;
+    font-family: var(--font-sans, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif);
+    color: var(--foreground);
+    -webkit-font-smoothing: antialiased;
+  }
+  .wrap {
+    width: 100%;
+    max-width: 720px;
+    margin: 0 auto;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+  .box {
+    background: var(--card);
+    color: var(--card-foreground);
+    border: 1px solid var(--border);
+    border-radius: var(--radius, 10px);
+    padding: 16px;
+  }
+  .top-head {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 10px;
+    flex-wrap: wrap;
+    margin-bottom: 10px;
+  }
+  .title {
+    font-size: 14px;
+    font-weight: 700;
+    letter-spacing: -0.015em;
+    margin: 0;
+  }
+  .sub {
+    font-size: 11px;
+    color: var(--muted-foreground);
+    margin: 3px 0 0 0;
+    line-height: 1.4;
+  }
+  .direction-pill {
+    font-size: 10px;
+    font-weight: 700;
+    font-family: var(--font-mono, monospace);
+    color: var(--success);
+    background: color-mix(in srgb, var(--success) 12%, transparent);
+    border: 1px solid color-mix(in srgb, var(--success) 38%, transparent);
+    border-radius: 999px;
+    padding: 3px 8px;
+    white-space: nowrap;
+  }
+  .tab-bar {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 5px;
+    margin-bottom: 10px;
+  }
+  .tab-btn {
+    border: 1px solid var(--border);
+    background: color-mix(in srgb, var(--muted) 42%, transparent);
+    color: var(--muted-foreground);
+    font-size: 10.6px;
+    font-weight: 600;
+    padding: 5px 8.5px;
+    border-radius: calc(var(--radius, 10px) - 3px);
+    cursor: pointer;
+    font-family: inherit;
+    transition: background 0.12s ease, color 0.12s ease, border-color 0.12s ease;
+  }
+  .tab-btn:hover {
+    color: var(--foreground);
+    border-color: color-mix(in srgb, var(--foreground) 30%, var(--border));
+  }
+  .tab-btn.active {
+    background: color-mix(in srgb, var(--chart-1) 16%, var(--card));
+    color: var(--foreground);
+    border-color: color-mix(in srgb, var(--chart-1) 65%, var(--border));
+    font-weight: 700;
+  }
+  .legend-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    margin-bottom: 6px;
+    font-size: 10.3px;
+    color: var(--muted-foreground);
+  }
+  .legend-items {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px;
+    align-items: center;
+  }
+  .leg {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+  }
+  .dot {
+    width: 9px;
+    height: 9px;
+    border-radius: 999px;
+    display: inline-block;
+  }
+  .dot-line {
+    width: 14px;
+    height: 0;
+    border-top: 2px dashed var(--chart-1);
+    display: inline-block;
+  }
+  .ctrl-group {
+    display: flex;
+    gap: 6px;
+    align-items: center;
+    flex-wrap: wrap;
+  }
+  .toggle-btn {
+    border: 1px solid var(--border);
+    background: transparent;
+    color: var(--muted-foreground);
+    font-size: 9.8px;
+    font-weight: 600;
+    padding: 3px 7.5px;
+    border-radius: 6px;
+    cursor: pointer;
+    font-family: var(--font-mono, monospace);
+  }
+  .toggle-btn.on {
+    color: var(--success);
+    border-color: color-mix(in srgb, var(--success) 55%, var(--border));
+    background: color-mix(in srgb, var(--success) 11%, transparent);
+  }
+  .toggle-btn.on-hw {
+    color: var(--chart-2);
+    border-color: color-mix(in srgb, var(--chart-2) 55%, var(--border));
+    background: color-mix(in srgb, var(--chart-2) 10%, transparent);
+  }
+  .chart-wrap {
+    position: relative;
+    width: 100%;
+  }
+  svg {
+    display: block;
+    width: 100%;
+    overflow: visible;
+  }
+  .grid { stroke: var(--border); stroke-width: 1; stroke-dasharray: 2 3; opacity: 0.65; }
+  .axis { stroke: var(--border); stroke-width: 1.1; }
+  .ax-lbl { fill: var(--muted-foreground); font-size: 10px; font-family: var(--font-mono, monospace); }
+  .ax-title { fill: var(--muted-foreground); font-size: 10.3px; font-weight: 600; }
+  .pt-lbl { fill: var(--foreground); font-size: 9.9px; font-weight: 600; pointer-events: none; paint-order: stroke; stroke: var(--card); stroke-width: 3.5px; stroke-linejoin: round; }
+  .pt-lbl-sub { fill: var(--muted-foreground); font-size: 9.1px; font-family: var(--font-mono, monospace); pointer-events: none; paint-order: stroke; stroke: var(--card); stroke-width: 3.2px; stroke-linejoin: round; }
+  .pt-lbl-koasr { fill: var(--foreground); font-size: 10.3px; font-weight: 700; pointer-events: none; paint-order: stroke; stroke: var(--card); stroke-width: 3.8px; stroke-linejoin: round; }
+  .leader { stroke: var(--muted-foreground); stroke-width: 0.85; opacity: 0.55; pointer-events: none; }
+  .frontier-line { fill: none; stroke: var(--chart-1); stroke-width: 2.2; stroke-dasharray: 5 3.5; opacity: 0.92; }
+  .frontier-area { fill: var(--chart-1); opacity: 0.055; }
+  .sweet-zone { fill: var(--success); opacity: 0.06; stroke: var(--success); stroke-opacity: 0.28; stroke-dasharray: 3 3; }
+  .sweet-txt { fill: var(--success); font-size: 9.8px; font-weight: 700; }
+  .tooltip {
+    position: absolute;
+    pointer-events: none;
+    background: var(--popover, var(--card));
+    color: var(--popover-foreground, var(--foreground));
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 8px 10px;
+    font-size: 10.5px;
+    box-shadow: 0 6px 20px rgba(0, 0, 0, 0.25);
+    z-index: 20;
+    min-width: 195px;
+    opacity: 0;
+    transition: opacity 0.1s ease;
+  }
+  .tooltip.show { opacity: 1; }
+  .tt-name { font-weight: 700; font-size: 11.2px; margin-bottom: 3px; }
+  .tt-row { display: flex; justify-content: space-between; gap: 10px; font-family: var(--font-mono, monospace); font-size: 10px; margin-top: 2px; }
+  .tt-k { color: var(--muted-foreground); }
+  .insight-bar {
+    margin-top: 10px;
+    padding: 9px 11px;
+    border-radius: calc(var(--radius, 10px) - 3px);
+    background: color-mix(in srgb, var(--muted) 45%, transparent);
+    border-left: 3px solid var(--chart-1);
+    font-size: 11px;
+    line-height: 1.48;
+  }
+  .insight-bar b { color: var(--foreground); }
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 10.2px;
+    font-family: var(--font-mono, monospace);
+  }
+  th, td {
+    padding: 5.5px 5px;
+    border-bottom: 1px solid var(--border);
+    text-align: right;
+    white-space: nowrap;
+  }
+  th:first-child, td:first-child {
+    text-align: left;
+    font-family: var(--font-sans, sans-serif);
+    font-weight: 600;
+    padding-left: 0;
+  }
+  th:last-child, td:last-child { padding-right: 0; }
+  th {
+    font-size: 9.4px;
+    color: var(--muted-foreground);
+    font-weight: 600;
+  }
+  tr:last-child td { border-bottom: 0; }
+  tr.hl td:first-child { font-weight: 700; }
+  .badge-pf {
+    display: inline-block;
+    padding: 1.5px 6px;
+    border-radius: 999px;
+    font-size: 9.2px;
+    font-weight: 700;
+    color: var(--success);
+    background: color-mix(in srgb, var(--success) 13%, transparent);
+    border: 1px solid color-mix(in srgb, var(--success) 38%, transparent);
+  }
+  .badge-dom {
+    display: inline-block;
+    padding: 1.5px 6px;
+    border-radius: 999px;
+    font-size: 9.2px;
+    font-weight: 600;
+    color: var(--muted-foreground);
+    background: color-mix(in srgb, var(--muted) 50%, transparent);
+  }
+  .foot {
+    font-size: 10.1px;
+    color: var(--muted-foreground);
+    line-height: 1.45;
+    padding: 0 2px;
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="box">
+    <div class="top-head">
+      <div>
+        <h2 class="title" id="chart-title">KoASR V5.1.3 공개 라인업 성능 대 크기 파레토 프론티어</h2>
+        <p class="sub" id="chart-sub">모든 축을 "높을수록 좋음(↑)"으로 통일 · 왼쪽 위(↖)일수록 작고 정확한 파레토 최적 모델</p>
+      </div>
+      <span class="direction-pill">↖ 작을수록 · 높을수록 1등</span>
+    </div>
+
+    <div class="tab-bar" id="tab-bar" role="tablist"></div>
+
+    <div class="legend-row">
+      <div class="legend-items">
+        <span class="leg"><span class="dot" style="background:var(--chart-1)"></span>KoASR Nano V5.1.3 (Apache-2.0)</span>
+        <span class="leg"><span class="dot" style="background:var(--chart-3)"></span>KoASR Pico V5.1.3 (Apache-2.0)</span>
+        <span class="leg"><span class="dot" style="background:var(--destructive)"></span>Kanana-2-o-1.3b*</span>
+        <span class="leg"><span class="dot" style="background:var(--muted-foreground)"></span>외부 오픈 모델</span>
+        <span class="leg"><span class="dot-line"></span>파레토 프론티어 (★)</span>
+      </div>
+      <div class="ctrl-group">
+        <button class="toggle-btn" id="comm-toggle" onclick="toggleCommercialOnly()">상용 안전만 (Apache-2.0/MIT)</button>
+        <button class="toggle-btn" id="hw-toggle" style="display:none" onclick="toggleHotwordBiased()">핫워드 ON 보기</button>
+      </div>
+    </div>
+
+    <div class="chart-wrap">
+      <div id="pareto-svg"></div>
+      <div class="tooltip" id="tooltip"></div>
+    </div>
+
+    <div class="insight-bar" id="insight-box"></div>
+  </div>
+
+  <div class="box">
+    <div class="top-head" style="margin-bottom:8px">
+      <div>
+        <h3 class="title" id="tbl-title" style="font-size:12.8px">현재 탭 전체 모델 순위표</h3>
+        <p class="sub" id="tbl-sub">점수(높을수록 좋음 ↑) 내림차순 정렬 · 원본 오류율(↓) 및 라이선스 병기</p>
+      </div>
+    </div>
+    <div style="overflow-x:auto">
+      <table>
+        <thead>
+          <tr>
+            <th>모델</th>
+            <th>크기</th>
+            <th>라이선스</th>
+            <th id="th-score">정확도 / 점수 ↑</th>
+            <th id="th-raw">원본 지표</th>
+            <th>파레토 상태</th>
+          </tr>
+        </thead>
+        <tbody id="rank-tbody"></tbody>
+      </table>
+    </div>
+  </div>
+
+  <div class="foot">
+    *AI-Hub 한국어 음성 데이터 학습 모델(<code>Kanana-2-o-1.3b</code> 12종, <code>TeamUNIVA/qwen3_asr_1.7b_ko</code>). 우측 상단 <b>상용 안전만</b> 토글로 AI-Hub*·Custom 라이선스를 제외하고 순수 상용 안전 모델(<code>Apache-2.0 / MIT</code>)만의 파레토 프론티어를 즉시 확인할 수 있습니다. 모든 수치는 로컬 실측 JSON 기반이며 추정치 없음.
+  </div>
+</div>
+
+<script>
+// Public Commercial-Safe KoASR V5.1.3 Lineup + External Reference Models (100% directly measured)
+const MODELS = [
+  { id: "sensevoice", name: "SenseVoiceSmall",         short: "SenseVoice",   paramsM: 234,  comm: false, group: "ext",    color: "var(--muted-foreground)", license: "Custom*",
+    tu16: 4.89, tu8: 5.48, hike: 34.29, airpods: 20.13, x1c_ko: 15.05, x1c_en: 27.16, g5b_zh: 43.75, sil_err: 288 },
+  { id: "pico513",    name: "KoASR Pico V5.1.3",       short: "Pico V5.1.3",  paramsM: 308,  comm: true,  group: "pico",   color: "var(--chart-3)",          license: "Apache-2.0",
+    tu16: 6.21, tu8: 7.29, hike: 24.70, airpods: 19.13, x1c_ko: 12.00, x1c_en: 25.93, g5b_zh: 65.42, g5b_hw: 86.25, sil_err: 0, fleurs6: 19.90 },
+  { id: "nano513",    name: "KoASR Nano V5.1.3",       short: "Nano V5.1.3",  paramsM: 456,  comm: true,  group: "koasr",  color: "var(--chart-1)",          license: "Apache-2.0",
+    tu16: 3.33, tu8: 3.70, hike: 16.26, airpods: 11.20, x1c_ko: 8.25,  x1c_en: 13.58, g5b_zh: 69.17, g5b_hw: 90.00, sil_err: 0, fleurs6: 5.77 },
+  { id: "base_nano",  name: "Cohere 2.0 Nano",         short: "Cohere Nano",  paramsM: 456,  comm: true,  group: "ext",    color: "var(--muted-foreground)", license: "Apache-2.0",
+    tu16: 3.33, tu8: 3.66, hike: 18.51, airpods: 10.94, x1c_ko: 6.94,  x1c_en: 14.82, g5b_zh: 54.17, sil_err: 0, fleurs6: 5.20 },
+  { id: "qwen06",     name: "Qwen3-ASR-0.6B",          short: "Qwen3 0.6B",   paramsM: 600,  comm: true,  group: "ext",    color: "var(--muted-foreground)", license: "Apache-2.0",
+    tu16: 4.88, tu8: 5.43, hike: 27.82, airpods: 17.69, x1c_ko: 12.41, x1c_en: 13.58, g5b_zh: 53.33, sil_err: 87 },
+  { id: "wturbo",     name: "Whisper-v3-turbo",        short: "Whisper Turbo",paramsM: 809,  comm: true,  group: "ext",    color: "var(--chart-6)",          license: "MIT",
+    tu16: 3.49, tu8: 3.80, hike: 33.79, airpods: 14.86, x1c_ko: 10.89, x1c_en: 18.52, g5b_zh: 60.83, sil_err: 229 },
+  { id: "kanana",     name: "Kanana-2-o-1.3b*",        short: "Kanana 1.53B*",paramsM: 1530, comm: false, group: "kanana", color: "var(--destructive)",      license: "Kanana*",
+    tu16: 2.93, tu8: 3.61, hike: 32.80, airpods: 14.51, x1c_ko: 9.71,  x1c_en: 27.16, g5b_zh: 53.33, g5b_hw: 87.92, sil_err: 290 },
+  { id: "wv3",        name: "Whisper-large-v3",        short: "Whisper v3",   paramsM: 1550, comm: true,  group: "ext",    color: "var(--muted-foreground)", license: "MIT",
+    tu16: 3.19, tu8: 3.47, hike: 55.73, airpods: 15.34, x1c_ko: 9.85,  x1c_en: 11.11, g5b_zh: 62.92, sil_err: 257, fleurs6: 5.26 },
+  { id: "qwen17",     name: "Qwen3-ASR-1.7B",          short: "Qwen3 1.7B",   paramsM: 1700, comm: true,  group: "ext",    color: "var(--chart-5)",          license: "Apache-2.0",
+    tu16: 3.35, tu8: 3.66, hike: 28.59, airpods: 12.85, x1c_ko: 8.53,  x1c_en: 12.35, g5b_zh: 62.50, sil_err: 90 },
+  { id: "teamuniva",  name: "TeamUNIVA 1.7B-ko*",      short: "TeamUNIVA*",   paramsM: 1700, comm: false, group: "ext",    color: "var(--muted-foreground)", license: "Apache-2.0*",
+    tu16: 2.86, tu8: 3.11, hike: 24.05, airpods: 12.38, x1c_ko: 6.80,  x1c_en: 8.64,  g5b_zh: 60.00, sil_err: 164 },
+  { id: "cohere2b",   name: "Cohere 2.0 (2.0B)",       short: "Cohere 2.0B",  paramsM: 2000, comm: true,  group: "ext",    color: "var(--muted-foreground)", license: "Apache-2.0",
+    tu16: 2.29, tu8: 2.41, hike: 17.61, airpods: 7.15,  x1c_ko: 5.48,  x1c_en: 4.94,  g5b_zh: 61.67, sil_err: 0, fleurs6: 3.95 }
+];
+
+function compositeScore(m) {
+  const s1 = 100 - m.tu16;
+  const s2 = 100 - m.tu8;
+  const s3 = 100 - m.hike;
+  const s4 = 100 - m.airpods;
+  const s5 = 100 - (m.x1c_ko + m.x1c_en) / 2;
+  const s6 = m.g5b_zh;
+  const s7 = ((290 - m.sil_err) / 290) * 100;
+  return (s1 + s2 + s3 + s4 + s5 + s6 + s7) / 7;
+}
+
+const TABS = [
+  {
+    id: "composite", label: "종합 (7개 평균)",
+    title: "종합 실전 받아쓰기 성능 대 크기 파레토 (7개 벤치마크 평균 ↑)",
+    sub: "TeamUNIVA 16k/8k + HiKE CS + AirPods-53 + X1C 마이크 + 인명 Zero-Hint + Silence-290 통과율 균등 평균",
+    yLabel: "7개 실전 벤치마크 종합 점수 (% ↑)",
+    scoreCol: "종합 점수 ↑", rawCol: "HiKE / Sil-290",
+    getScore: m => compositeScore(m),
+    getRaw: m => `HiKE ${m.hike.toFixed(1)}% · Sil ${m.sil_err}/290`,
+    insightAll: "<b>KoASR Pico V5.1.3 (308M, 84.16%) → KoASR Nano V5.1.3 (456M, 89.11%)</b>가 <code>Cohere 2.0 Nano Base (86.69%)</code> 및 600M~1.7B 외부 모델(<code>Qwen3-1.7B</code>·<code>TeamUNIVA*</code>·<code>Kanana*</code>·<code>Whisper-v3</code>) 전체를 압도하고 4.4배 큰 <code>Cohere 2.0B (89.57%)</code>와 <code>0.46%p</code> 격차까지 좁혔습니다.",
+    insightComm: "<b>상용 안전(Apache-2.0/MIT) 파레토 프론티어 완성!</b> <b>KoASR Pico V5.1.3 (308M, 84.16%)</b>과 <b>KoASR Nano V5.1.3 (456M, 89.11%)</b>가 <code>Cohere Nano Base (86.69%)</code> 및 <code>600M~1.7B</code> 전체를 완전히 지배하고 2.0B 모델(<code>89.57%</code>)과 <code>0.46%p</code> 격차까지 좁혔습니다."
+  },
+  {
+    id: "hike", label: "HiKE 한영혼용",
+    title: "HiKE 1,121 한영 코드스위칭 정확도 대 크기 파레토 (100 − CER ↑)",
+    sub: "한국어·영어 기술 용어 및 일상 혼용 실발화 1,121문장 · 높을수록 좋음",
+    yLabel: "한영 혼용 정확도 (100 − CER, % ↑)",
+    scoreCol: "정확도 ↑", rawCol: "HiKE CER ↓",
+    getScore: m => 100 - m.hike,
+    getRaw: m => `CER ${m.hike.toFixed(2)}%`,
+    insightAll: "순수 Apache-2.0 <b>KoASR Nano V5.1.3 (456M, 83.74% / CER 16.26%)</b>이 4.4배 큰 <code>Cohere 2.0B (82.39%)</code>를 제치고 <b>전체 단독 1위</b>입니다. 308M <b>Pico V5.1.3 (75.30% / CER 24.70%)</b>도 1.53B <code>Kanana* (67.20%)</code>와 1.7B <code>Qwen3-ASR (71.41%)</code>를 크게 앞섭니다.",
+    insightComm: "<b>상용 안전 모델 단독 종결점:</b> <b>KoASR Pico V5.1.3 (308M, 75.30%) → KoASR Nano V5.1.3 (456M, 83.74%)</b>가 2.0B <code>Cohere 2.0 (82.39%)</code>까지 모두 파레토 지배합니다!"
+  },
+  {
+    id: "tu16", label: "TeamUNIVA 16k",
+    title: "TeamUNIVA 16k 표준 한국어 정확도 대 크기 파레토 (100 − KoCER ↑)",
+    sub: "깨끗한 16kHz 한국어 낭독 1,395문장 · 높을수록 좋음",
+    yLabel: "표준 한국어 정확도 (100 − KoCER, % ↑)",
+    scoreCol: "정확도 ↑", rawCol: "KoCER 16k ↓",
+    getScore: m => 100 - m.tu16,
+    getRaw: m => `KoCER ${m.tu16.toFixed(2)}%`,
+    insightAll: "<b>KoASR Nano V5.1.3 (456M, 96.67% / KoCER 3.33%)</b>이 원본 <code>Cohere Nano Base (3.33%)</code>와 동률을 맞추며 456M 파레토 프론티어에 서고, <code>Qwen3-0.6B</code>·<code>Whisper-turbo</code>·<code>Qwen3-1.7B</code>를 모두 제칩니다. <b>Pico V5.1.3</b>도 <code>92.90% → 93.79%</code>로 크게 개선되었습니다.",
+    insightComm: "<b>Pico V5.1.3 (308M, 93.79%) → Nano V5.1.3 (456M, 96.67%)</b>가 상용 안전 파레토 프론티어에 올라 <code>600M~1.7B</code> 모델(<code>Qwen3-1.7B 96.65%</code> 포함)을 제칩니다."
+  },
+  {
+    id: "tu8", label: "TeamUNIVA 8k",
+    title: "TeamUNIVA 8kHz 전화 음질 정확도 대 크기 파레토 (100 − KoCER ↑)",
+    sub: "8kHz 협대역 텔레포니 리샘플링 1,395문장 · 높을수록 좋음",
+    yLabel: "8kHz 전화 음질 정확도 (100 − KoCER, % ↑)",
+    scoreCol: "정확도 ↑", rawCol: "KoCER 8k ↓",
+    getScore: m => 100 - m.tu8,
+    getRaw: m => `KoCER ${m.tu8.toFixed(2)}%`,
+    insightAll: "456M 구간에서 <b>KoASR Nano V5.1.3 (96.30%)</b>이 <code>Base Nano (96.34%)</code>·<code>Kanana 1.53B* (96.39%)</code>와 0.1%p 이내로 초근접하며 809M <code>Whisper-turbo (96.20%)</code>를 앞섭니다.",
+    insightComm: "<b>Pico V5.1.3 (308M, 92.71%)</b>이 300M대 파레토 프론티어를 열고, <b>Nano V5.1.3 (96.30%)</b>이 <code>Base Nano (96.34%)</code>와 <code>0.04%p</code> 차이로 초근접합니다."
+  },
+  {
+    id: "airpods", label: "AirPods 실기기",
+    title: "AirPods 블루투스 실기기 받아쓰기 정확도 대 크기 파레토 (100 − CER ↑)",
+    sub: "실제 블루투스 HFP(mSBC) 에어팟 마이크 녹음 53클립 · 높을수록 좋음",
+    yLabel: "AirPods 받아쓰기 정확도 (100 − CER, % ↑)",
+    scoreCol: "정확도 ↑", rawCol: "AirPods CER ↓",
+    getScore: m => 100 - m.airpods,
+    getRaw: m => `CER ${m.airpods.toFixed(2)}%`,
+    insightAll: "<b>Pico V5.1.3 (308M, 80.87%)</b>이 <code>SenseVoice (79.87%)</code>를 제치고 300M 파레토에 올라섰으며, 456M <b>Nano V5.1.3 (88.80%, Q8_0)</b>은 <code>600M~1.7B</code> 전체(<code>Kanana* 85.49%</code>, <code>TeamUNIVA* 87.62%</code>)를 압도합니다.",
+    insightComm: "<b>Pico V5.1.3 (308M, 80.87%)</b>이 상용 안전 300M 파레토를 점유하고, <b>Nano V5.1.3 (Q8_0, 88.80%)</b>은 BF16 <code>Base Nano (89.06%)</code>와 <code>0.26%p</code> 차이로 <code>600M~1.7B</code> 전체를 압도합니다."
+  },
+  {
+    id: "x1c", label: "X1C 마이크",
+    title: "노트북 내장 마이크(X1C) 한·영 평균 정확도 대 크기 파레토 (↑)",
+    sub: "ThinkPad X1C 내장 마이크 한국어 CS 25클립 + 영어 발화 12클립 평균 정확도",
+    yLabel: "X1C 한·영 평균 정확도 (% ↑)",
+    scoreCol: "평균 정확도 ↑", rawCol: "KO CER / EN WER ↓",
+    getScore: m => 100 - (m.x1c_ko + m.x1c_en) / 2,
+    getRaw: m => `KO ${m.x1c_ko.toFixed(1)}% · EN ${m.x1c_en.toFixed(1)}%`,
+    insightAll: "<b>Pico V5.1.3 (308M, 81.04%)</b>이 300M 파레토에 오르고, <b>Nano V5.1.3 (456M Q8_0, 89.08%)</b>은 BF16 <code>Base Nano (89.12%)</code>와 사실상 동률(<code>0.04%p</code>)로 600M~809M 및 <code>Kanana* (81.57%)</code>를 압도합니다.",
+    insightComm: "<b>Pico V5.1.3 (308M, 81.04%)</b>이 상용 안전 파레토에 오르고, <b>Nano V5.1.3 (Q8_0, 89.08%)</b>은 BF16 <code>Base Nano (89.12%)</code>와 사실상 동률(<code>0.04%p</code>)로 600M~809M 모델을 압도합니다."
+  },
+  {
+    id: "hotword", label: "고유명사/핫워드",
+    title: "미학습 한국인 인명 인식률 대 크기 파레토 (Gate 5B 240 ↑)",
+    sub: "기본(Zero-Hint) 또는 우측 토글로 핫워드 ON(19개 오답 포함) 비교 가능",
+    yLabel: "고유명사 정확 재현율 (Recall, % ↑)",
+    scoreCol: "재현율 ↑", rawCol: "Zero → Biased",
+    hasHwToggle: true,
+    getScore: (m, hwOn) => (hwOn && m.g5b_hw != null) ? m.g5b_hw : m.g5b_zh,
+    getRaw: m => m.g5b_hw != null ? `${m.g5b_zh.toFixed(1)}% → ${m.g5b_hw.toFixed(1)}%` : `${m.g5b_zh.toFixed(1)}% (미지원)`,
+    insightAll: "힌트 없는 기본 인식에서도 <b>Pico V5.1.3 (308M, 65.42%) → Nano V5.1.3 (456M, 69.17%)</b>가 2.0B <code>Cohere 2.0 (61.67%)</code>까지 모두 제치는 파레토 종결점입니다. <b>핫워드 ON</b> 시 <b>Nano 90.00% · Pico 86.25%</b> (C++ CLI 60클립 기준 <code>91.7% / 95.0%</code>)로 도약합니다.",
+    insightComm: "<b>상용 안전 단독 종결점:</b> <b>Pico V5.1.3 (65.42% → 86.25%) → Nano V5.1.3 (69.17% → 90.00%)</b>가 모든 상용 안전 모델(2.0B 포함)을 압도합니다!"
+  },
+  {
+    id: "silence", label: "무음 안전성",
+    title: "무음 290클립 환각 방어율 대 크기 파레토 (Gate 1 Silence-290 ↑)",
+    sub: "디지털 무음·화이트노이즈·60Hz 험·문맥 프롬프트 290건 중 헛소리 안 낸 비율 (100%가 만점)",
+    yLabel: "무음 정상 침묵률 (% ↑)",
+    scoreCol: "안전 통과율 ↑", rawCol: "환각 건수 ↓",
+    getScore: m => ((290 - m.sil_err) / 290) * 100,
+    getRaw: m => `${m.sil_err} / 290 환각`,
+    insightAll: "<b>KoASR Pico V5.1.3 (308M)</b>가 <b>100.0% (0/290 환각)</b>를 달성한 가장 작은 모델로 단독 파레토 종결점입니다(Nano V5.1.3도 동일 100% 통과). 반면 <code>Kanana-2-o-1.3b* (0.0%, 290/290)</code>·<code>Whisper (11~21%)</code>·<code>SenseVoice (0.7%)</code>는 외부 VAD 없이 심각한 환각이 발생합니다.",
+    insightComm: "<b>KoASR Pico V5.1.3 (308M, 100.0%)</b>이 상용 안전 단독 파레토 종결점이며, <b>Nano V5.1.3 (456M)</b> 역시 <code>0/290</code> 완벽 통과입니다."
+  },
+  {
+    id: "fleurs", label: "다국어 FLEURS",
+    title: "FLEURS 6개 언어 평균 정확도 대 크기 파레토 (KO/EN/JA/DE/FR/ZH ↑)",
+    sub: "6개국 테스트셋 전체 직접 실측 모델 비교 · Kanana-2-o-1.3b*는 한·영 전용(4개 언어 미지원)",
+    yLabel: "6개 언어 평균 정확도 (% ↑)",
+    scoreCol: "6개국 평균 ↑", rawCol: "6개국 평균 오류 ↓",
+    filter: m => m.fleurs6 != null,
+    getScore: m => 100 - m.fleurs6,
+    getRaw: m => `평균 오류 ${m.fleurs6.toFixed(2)}%`,
+    insightAll: "<b>KoASR Nano V5.1.3 (456M, 94.23% / 평균 5.77%)</b>이 KoASR 역대 최고 다국어 보존력을 기록해 원본 <code>Cohere Base (94.80%)</code>·<code>Whisper-v3 (94.74%)</code>에 <code>0.57%p</code>까지 근접했습니다(한국어 <code>ko_kr 4.33%</code>는 Base <code>4.37%</code> 추월!). <b>Pico V5.1.3 (80.10%)</b>도 V5.1.2 대비 개선되었습니다.",
+    insightComm: "<b>Pico V5.1.3 (308M, 80.10%)</b>이 300M대 유일 다국어 파레토이며, <b>Nano V5.1.3 (456M, 94.23%)</b>은 한국어·한영혼용·필러제거·핫워드를 모두 얻고도 6개국 평균 <code>0.57%p</code> 이내로 다국어를 보존합니다."
+  }
+];
+
+let activeTab = "composite";
+let showHwBiased = false;
+let commercialOnly = false;
+
+function fmtSize(m) {
+  return m >= 1000 ? `${(m / 1000).toFixed(m % 100 === 0 ? 1 : 2)}B` : `${m}M`;
+}
+
+function computeParetoIds(pts) {
+  const sorted = [...pts].sort((a, b) => (a.paramsM !== b.paramsM ? a.paramsM - b.paramsM : b.score - a.score));
+  const pf = [];
+  let bestY = -Infinity;
+  for (const p of sorted) {
+    if (p.score > bestY + 1e-6) {
+      pf.push(p);
+      bestY = p.score;
+    } else if (Math.abs(p.score - bestY) <= 1e-6 && pf.length && pf[pf.length - 1].paramsM === p.paramsM) {
+      pf.push(p);
+    }
+  }
+  return new Set(pf.map(p => p.id));
+}
+
+function renderTabs() {
+  document.getElementById("tab-bar").innerHTML = TABS.map(t =>
+    `<button class="tab-btn ${t.id === activeTab ? 'active' : ''}" onclick="selectTab('${t.id}')">${t.label}</button>`
+  ).join("");
+}
+
+function selectTab(id) {
+  activeTab = id;
+  if (id !== "hotword") showHwBiased = false;
+  renderTabs();
+  renderAll();
+}
+
+function toggleHotwordBiased() {
+  showHwBiased = !showHwBiased;
+  renderAll();
+}
+
+function toggleCommercialOnly() {
+  commercialOnly = !commercialOnly;
+  renderAll();
+}
+
+function renderAll() {
+  const tab = TABS.find(t => t.id === activeTab);
+  document.getElementById("chart-title").textContent = tab.title + (commercialOnly ? " [상용 안전 전용]" : "");
+  document.getElementById("chart-sub").textContent = tab.sub;
+  document.getElementById("insight-box").innerHTML = commercialOnly ? tab.insightComm : tab.insightAll;
+  document.getElementById("th-score").textContent = tab.scoreCol;
+  document.getElementById("th-raw").textContent = tab.rawCol;
+
+  const commBtn = document.getElementById("comm-toggle");
+  commBtn.classList.toggle("on", commercialOnly);
+  commBtn.textContent = commercialOnly ? "✓ 상용 안전만 (클릭→전체)" : "상용 안전만 (Apache-2.0/MIT)";
+
+  const hwBtn = document.getElementById("hw-toggle");
+  if (tab.hasHwToggle) {
+    hwBtn.style.display = "inline-block";
+    hwBtn.classList.toggle("on-hw", showHwBiased);
+    hwBtn.textContent = showHwBiased ? "핫워드 ON (클릭→Zero-Hint)" : "핫워드 ON 보기 (+19 오답)";
+  } else {
+    hwBtn.style.display = "none";
+  }
+
+  let rawModels = commercialOnly ? MODELS.filter(m => m.comm) : MODELS;
+  if (tab.filter) rawModels = rawModels.filter(tab.filter);
+
+  const pts = rawModels.map(m => ({
+    ...m,
+    score: tab.getScore(m, showHwBiased),
+    rawText: tab.getRaw(m, showHwBiased)
+  }));
+  const pfSet = computeParetoIds(pts);
+  // For polyline, take one representative (highest) per paramsM
+  const pfBySize = new Map();
+  pts.filter(p => pfSet.has(p.id)).forEach(p => {
+    if (!pfBySize.has(p.paramsM) || p.score > pfBySize.get(p.paramsM).score) pfBySize.set(p.paramsM, p);
+  });
+  const pfPts = [...pfBySize.values()].sort((a, b) => a.paramsM - b.paramsM);
+
+  const W = 688, H = 356;
+  const padL = 52, padR = 26, padT = 22, padB = 42;
+  const plotW = W - padL - padR, plotH = H - padT - padB;
+
+  const xMinLog = Math.log10(200), xMaxLog = Math.log10(2450);
+  const sx = pm => padL + ((Math.log10(pm) - xMinLog) / (xMaxLog - xMinLog)) * plotW;
+
+  const ys = pts.map(p => p.score);
+  let yMin = Math.min(...ys), yMax = Math.max(...ys);
+  const span = Math.max(4, yMax - yMin);
+  yMin = Math.max(0, Math.floor((yMin - span * 0.14) / 2) * 2);
+  yMax = Math.min(100, Math.ceil((yMax + span * 0.18) / 2) * 2);
+  if (yMax - yMin < 5) { yMin = Math.max(0, yMax - 6); }
+  const sy = v => padT + 12 + (plotH - 12) - ((v - yMin) / (yMax - yMin)) * (plotH - 12);
+
+  let svg = `<svg viewBox="0 0 ${W} ${H}" height="${H}">`;
+  svg += `<rect x="${padL + 3}" y="${padT + 3}" width="150" height="24" rx="5" class="sweet-zone"/>`;
+  svg += `<text x="${padL + 11}" y="${padT + 18.5}" class="sweet-txt">↖ 이상적 영역 (작고 정확함)</text>`;
+
+  const yStepRaw = (yMax - yMin) / 5;
+  const niceSteps = [1, 2, 2.5, 5, 10, 20, 25];
+  const yStep = niceSteps.find(s => s >= yStepRaw) || 25;
+  for (let v = Math.ceil(yMin / yStep) * yStep; v <= yMax + 0.001; v += yStep) {
+    const yy = sy(v);
+    svg += `<line x1="${padL}" y1="${yy.toFixed(1)}" x2="${W - padR}" y2="${yy.toFixed(1)}" class="${Math.abs(v - yMin) < 0.01 ? 'axis' : 'grid'}"/>`;
+    svg += `<text x="${padL - 7}" y="${(yy + 3.5).toFixed(1)}" text-anchor="end" class="ax-lbl">${Number.isInteger(v) ? v : v.toFixed(1)}%</text>`;
+  }
+
+  const xTicks = [200, 300, 450, 600, 800, 1000, 1500, 2000];
+  xTicks.forEach(xt => {
+    const xx = sx(xt);
+    svg += `<line x1="${xx.toFixed(1)}" y1="${padT}" x2="${xx.toFixed(1)}" y2="${padT + plotH}" class="grid"/>`;
+    svg += `<text x="${xx.toFixed(1)}" y="${padT + plotH + 16}" text-anchor="middle" class="ax-lbl">${fmtSize(xt)}</text>`;
+  });
+  svg += `<line x1="${padL}" y1="${padT + plotH}" x2="${W - padR}" y2="${padT + plotH}" class="axis"/>`;
+  svg += `<line x1="${padL}" y1="${padT}" x2="${padL}" y2="${padT + plotH}" class="axis"/>`;
+  svg += `<text x="${padL + plotW / 2}" y="${H - 6}" text-anchor="middle" class="ax-title">← 더 작고 가벼움 · 모델 크기 (Parameters, Log Scale) · 더 무거움 →</text>`;
+  svg += `<text x="14" y="${padT + plotH / 2}" text-anchor="middle" transform="rotate(-90 14 ${padT + plotH / 2})" class="ax-title">${tab.yLabel}</text>`;
+
+  if (pfPts.length >= 1) {
+    const polyPts = pfPts.map(p => `${sx(p.paramsM).toFixed(1)},${sy(p.score).toFixed(1)}`);
+    const lastPf = pfPts[pfPts.length - 1];
+    const xEnd = W - padR;
+    const yEnd = sy(lastPf.score);
+    const fullLine = [...polyPts, `${xEnd.toFixed(1)},${yEnd.toFixed(1)}`].join(" ");
+    const areaPts = `${sx(pfPts[0].paramsM).toFixed(1)},${(padT + plotH).toFixed(1)} ${fullLine} ${xEnd.toFixed(1)},${(padT + plotH).toFixed(1)}`;
+    svg += `<polygon points="${areaPts}" class="frontier-area"/>`;
+    svg += `<polyline points="${fullLine}" class="frontier-line"/>`;
+  }
+
+  if (tab.hasHwToggle && showHwBiased) {
+    pts.forEach(p => {
+      if (p.g5b_hw != null) {
+        const x = sx(p.paramsM), y0 = sy(p.g5b_zh), y1 = sy(p.g5b_hw);
+        svg += `<line x1="${x.toFixed(1)}" y1="${y0.toFixed(1)}" x2="${x.toFixed(1)}" y2="${y1.toFixed(1)}" stroke="${p.color}" stroke-width="2" stroke-dasharray="2.5 2" opacity="0.7"/>`;
+        svg += `<circle cx="${x.toFixed(1)}" cy="${y0.toFixed(1)}" r="3.5" fill="var(--card)" stroke="${p.color}" stroke-width="1.6" opacity="0.8"/>`;
+      }
+    });
+  }
+
+  const placedBoxes = [{ x1: padL, y1: padT, x2: padL + 158, y2: padT + 30 }];
+  const dotCoords = pts.map(p => ({ p, cx: sx(p.paramsM), cy: sy(p.score) }));
+  dotCoords.forEach(d => {
+    placedBoxes.push({ x1: d.cx - 8, y1: d.cy - 8, x2: d.cx + 8, y2: d.cy + 8 });
+  });
+
+  const order = [...dotCoords].sort((a, b) => {
+    const prio = d => (pfSet.has(d.p.id) ? 4 : 0) + (["koasr","pico","kanana"].includes(d.p.group) ? 3 : 0) + (d.p.id === "cohere2b" ? 2 : 0);
+    return prio(b) - prio(a);
+  });
+
+  const labelSpecs = [];
+  const candOffsets = [
+    [13, -15, "start"], [-13, -15, "end"], [13, 17, "start"], [-13, 17, "end"],
+    [0, -21, "middle"], [0, 23, "middle"], [16, -28, "start"], [-16, -28, "end"],
+    [16, 29, "start"], [-16, 29, "end"], [24, -4, "start"], [-24, -4, "end"],
+    [18, -38, "start"], [-18, -38, "end"], [18, 38, "start"], [-18, 38, "end"],
+    [34, -18, "start"], [-34, -18, "end"], [34, 22, "start"], [-34, 22, "end"]
+  ];
+
+  function overlaps(b1, b2) {
+    return !(b1.x2 < b2.x1 || b1.x1 > b2.x2 || b1.y2 < b2.y1 || b1.y1 > b2.y2);
+  }
+
+  order.forEach(d => {
+    const isPf = pfSet.has(d.p.id);
+    const lblText = (isPf ? "★ " : "") + d.p.short;
+    const valText = `${d.p.score.toFixed(1)}%`;
+    const estW = Math.max(lblText.length * 6.0, valText.length * 5.6) + 8;
+    const estH = 21;
+
+    let best = null, bestPen = Infinity;
+    for (const [dx, dy, anchor] of candOffsets) {
+      const lx = d.cx + dx, ly = d.cy + dy;
+      const x1 = anchor === "start" ? lx : (anchor === "end" ? lx - estW : lx - estW / 2);
+      const x2 = x1 + estW;
+      const y1 = ly - 10, y2 = ly + estH - 10;
+      const box = { x1: x1 - 2, y1: y1 - 2, x2: x2 + 2, y2: y2 + 2 };
+
+      let pen = Math.hypot(dx, dy) * 0.15;
+      if (x1 < padL + 2 || x2 > W - padR + 10 || y1 < padT - 4 || y2 > padT + plotH + 2) pen += 500;
+      for (const ob of placedBoxes) {
+        if (overlaps(box, ob)) pen += 120;
+      }
+      if (pen < bestPen) {
+        bestPen = pen;
+        best = { lx, ly, anchor, box, lblText, valText, dist: Math.hypot(dx, dy) };
+      }
+    }
+    placedBoxes.push(best.box);
+    labelSpecs.push({ d, ...best });
+  });
+
+  labelSpecs.forEach(s => {
+    const isKey = ["koasr","pico","kanana"].includes(s.d.p.group) || pfSet.has(s.d.p.id);
+    if (s.dist > 16) {
+      const tx = s.anchor === "start" ? s.lx - 2 : (s.anchor === "end" ? s.lx + 2 : s.lx);
+      svg += `<line x1="${s.d.cx.toFixed(1)}" y1="${s.d.cy.toFixed(1)}" x2="${tx.toFixed(1)}" y2="${(s.ly - 2).toFixed(1)}" class="leader"/>`;
+    }
+    svg += `<text x="${s.lx.toFixed(1)}" y="${s.ly.toFixed(1)}" text-anchor="${s.anchor}" class="${isKey ? 'pt-lbl-koasr' : 'pt-lbl'}" style="fill:${s.d.p.group === 'kanana' ? 'var(--destructive)' : (pfSet.has(s.d.p.id) && s.d.p.group !== 'ext' ? s.d.p.color : 'var(--foreground)')}">${s.lblText}</text>`;
+    svg += `<text x="${s.lx.toFixed(1)}" y="${(s.ly + 10.5).toFixed(1)}" text-anchor="${s.anchor}" class="pt-lbl-sub">${s.valText}</text>`;
+  });
+
+  dotCoords.forEach(({ p, cx, cy }) => {
+    const isPf = pfSet.has(p.id);
+    const isMine = ["koasr","pico"].includes(p.group);
+    const r = isPf ? (isMine ? 6.8 : 6.0) : (isMine || p.group === "kanana" ? 5.6 : 4.5);
+    if (isPf) {
+      svg += `<circle cx="${cx.toFixed(1)}" cy="${cy.toFixed(1)}" r="${(r + 3.2).toFixed(1)}" fill="${p.color}" opacity="0.22"/>`;
+    }
+    svg += `<circle cx="${cx.toFixed(1)}" cy="${cy.toFixed(1)}" r="${r.toFixed(1)}" fill="${p.color}" stroke="var(--card)" stroke-width="1.8" style="cursor:pointer" data-id="${p.id}"/>`;
+  });
+
+  svg += `</svg>`;
+  const host = document.getElementById("pareto-svg");
+  host.innerHTML = svg;
+
+  const tt = document.getElementById("tooltip");
+  host.querySelectorAll("circle[data-id]").forEach(el => {
+    el.addEventListener("mouseenter", () => {
+      const p = pts.find(x => x.id === el.getAttribute("data-id"));
+      const isPf = pfSet.has(p.id);
+      tt.innerHTML = `
+        <div class="tt-name" style="color:${p.color}">${isPf ? '★ ' : ''}${p.name}</div>
+        <div class="tt-row"><span class="tt-k">모델 크기</span><span>${fmtSize(p.paramsM)} (${p.license})</span></div>
+        <div class="tt-row"><span class="tt-k">${tab.scoreCol}</span><span><b>${p.score.toFixed(2)}%</b></span></div>
+        <div class="tt-row"><span class="tt-k">${tab.rawCol}</span><span>${p.rawText}</span></div>
+        <div class="tt-row"><span class="tt-k">파레토</span><span>${isPf ? '★ 최적 프론티어' : '지배됨'}</span></div>
+      `;
+      const rect = host.getBoundingClientRect();
+      const er = el.getBoundingClientRect();
+      let left = er.left - rect.left + 14;
+      let top = er.top - rect.top - 12;
+      if (left > rect.width - 210) left = er.left - rect.left - 205;
+      if (top < 0) top = 6;
+      tt.style.left = `${left}px`;
+      tt.style.top = `${top}px`;
+      tt.classList.add("show");
+    });
+    el.addEventListener("mouseleave", () => tt.classList.remove("show"));
+  });
+
+  const sortedTbl = [...pts].sort((a, b) => b.score - a.score);
+  document.getElementById("rank-tbody").innerHTML = sortedTbl.map(p => {
+    const isPf = pfSet.has(p.id);
+    const isMine = ["koasr","pico"].includes(p.group);
+    const nameColor = isMine || p.group === "kanana" ? p.color : "var(--foreground)";
+    return `<tr class="${isMine ? 'hl' : ''}">
+      <td style="color:${nameColor}">${p.name}</td>
+      <td>${fmtSize(p.paramsM)}</td>
+      <td style="color:var(--muted-foreground)">${p.license}</td>
+      <td style="font-weight:700;color:${isPf ? 'var(--success)' : 'var(--foreground)'}">${p.score.toFixed(2)}%</td>
+      <td style="color:var(--muted-foreground)">${p.rawText}</td>
+      <td>${isPf ? '<span class="badge-pf">★ Pareto</span>' : '<span class="badge-dom">지배됨</span>'}</td>
+    </tr>`;
+  }).join("");
+}
+
+renderTabs();
+renderAll();
+</script>
+</body>
+</html>

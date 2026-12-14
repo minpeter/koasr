@@ -1,0 +1,80 @@
+{
+  "version": "v5.1.3",
+  "license": "Apache-2.0",
+  "collection_url": "https://huggingface.co/collections/minpeter/koasr-commercial-safe-korean-asr-suite-6b1130d82680527dad7389bd",
+  "repos": {
+    "minpeter/koasr-nano-450m": {
+      "url": "https://huggingface.co/minpeter/koasr-nano-450m",
+      "tag": "v5.1.3",
+      "legacy_tags": [
+        "v4.0",
+        "v3.5"
+      ],
+      "parameters": 455985527,
+      "layers": "24L encoder / 4L decoder",
+      "weights": {
+        "filename": "model.safetensors",
+        "bytes": 938983204,
+        "mib": 895.48,
+        "sha256": "68f5f7a89aa8fb9c9075014e2d27032c2c989abaafe801183f0fc771eeee7379"
+      }
+    },
+    "minpeter/koasr-nano-450m-gguf": {
+      "url": "https://huggingface.co/minpeter/koasr-nano-450m-gguf",
+      "tag": "v5.1.3",
+      "legacy_tags": [
+        "v4.0"
+      ],
+      "files": [
+        {
+          "filename": "koasr-nano-450m-v5.1.3-Q8_0.gguf",
+          "bytes": 527797280,
+          "mib": 503.35,
+          "sha256": "6d622caeccf1562ae0ba5a58f62c0210abed43f0be16b093015fbf25ab18c93d"
+        },
+        {
+          "filename": "koasr-nano-450m-v5.1.3-BF16.gguf",
+          "bytes": 941902880,
+          "mib": 898.27,
+          "sha256": "7a068856610a883e22c9087b2a59edabbbbd39334d4f9a088a591bffe4c8f956"
+        }
+      ]
+    },
+    "minpeter/koasr-pico-300m": {
+      "url": "https://huggingface.co/minpeter/koasr-pico-300m",
+      "tag": "v5.1.3",
+      "parameters": 308251127,
+      "layers": "14L encoder / 4L decoder",
+      "weights": {
+        "filename": "model.safetensors",
+        "bytes": 643472676,
+        "mib": 613.66,
+        "sha256": "095cf224118bc869130bd21bee71e24b1e5b40fb073604cc03c0f61fa1704c9b"
+      }
+    },
+    "minpeter/koasr-pico-300m-gguf": {
+      "url": "https://huggingface.co/minpeter/koasr-pico-300m-gguf",
+      "tag": "v5.1.3",
+      "files": [
+        {
+          "filename": "koasr-pico-300m-v5.1.3-Q8_0.gguf",
+          "bytes": 369989280,
+          "mib": 352.85,
+          "sha256": "04e5c5f095d452e367816079cf5b25a8ad28feac56cf3a7720666ae993da1d17"
+        },
+        {
+          "filename": "koasr-pico-300m-v5.1.3-Q5_K_M.gguf",
+          "bytes": 276364960,
+          "mib": 263.56,
+          "sha256": "1359b4ac4a1ca07c1ef4595bfa50416c8ea6e8ace160e7c73b22b3f27b2631f8"
+        },
+        {
+          "filename": "koasr-pico-300m-v5.1.3-BF16.gguf",
+          "bytes": 645854880,
+          "mib": 615.94,
+          "sha256": "e51e0b2b2bea28be3b9ff50536e79aec345c8420f3437086233194a64e60c2a8"
+        }
+      ]
+    }
+  }
+}

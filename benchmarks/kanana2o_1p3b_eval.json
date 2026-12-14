@@ -1,0 +1,202 @@
+{
+  "model_id": "kakaocorp/kanana-2-o-1.3b",
+  "params_total": "1.53B (1.29B LLM + 122M audio enc + 98.7M vision enc)",
+  "license": "kanana-open-license (AI-Hub 12 Korean speech datasets trained; KO+EN speech only)",
+  "prompt_probe_24_tu_kocer": {
+    "ko_official": 7.804,
+    "en_official": 7.26
+  },
+  "elapsed_part2_min": 6.41,
+  "results": {
+    "silence_290": {
+      "sil_en_prompt_150": 150,
+      "sil_ko_prompt_40": 40,
+      "sil_ctx_prompt_100": 100,
+      "total_290": 290,
+      "examples_en": [
+        "I think it's a good idea to take a break from the game.",
+        "그거",
+        "음"
+      ],
+      "examples_ko": [
+        "I think it's a good idea.",
+        "그거",
+        "음"
+      ],
+      "examples_ctx": [
+        "죄송합니다만, 제공해주신 요청은 특정 인물이나 개인에 대한 정보(실명, 이름, 소속 등)를 요청하는 것으로 보입니다..."
+      ]
+    },
+    "teamuniva_16k_8k": {
+      "clips": 1395,
+      "cer_16k_pct": 3.104,
+      "kocer_16k_pct": 2.932,
+      "cjk_leaks_16k": 0,
+      "cer_8k_pct": 3.821,
+      "kocer_8k_pct": 3.606
+    },
+    "hike_codeswitch_best": {
+      "clips": 1121,
+      "prompt": "음성인식 결과를 텍스트로 보여줘.",
+      "cer_16k_pct": 32.802,
+      "kocer_16k_pct": 32.921,
+      "cjk_leaks_16k": 0,
+      "ko_vs_en_breakdown": {
+        "korean_span_cer_pct": 52.077,
+        "english_span_cer_pct": 42.467
+      },
+      "samples": [
+        {
+          "ref": "이번 bug는 session management logic에 문제가 있었어.",
+          "hyp_ko_prompt": "이번 버그는 세션 매니지먼트 로직에 문제가 있었어"
+        },
+        {
+          "ref": "오늘 downtown에서 새로운 brunch cafe 발견했는데 정말 cozy하더라.",
+          "hyp_ko_prompt": "오늘 다운타운에 새로운 브런치 카페 발견했는데 정말 커지더라"
+        },
+        {
+          "ref": "We're stuck in a 잘 보이려고만 만든 reporting process.",
+          "hyp_ko_prompt": "우리는 스터디를 잘 보이려고만 만든 리포팅 프로세스."
+        },
+        {
+          "ref": "이번 sprint에서 API gateway migration 작업이 생각보다 complex해서 deadline을 못 맞출 것 같아.",
+          "hyp_ko_prompt": "이번 sprint에서 API gateway migration 작업이 생각보다 복잡해서 데드라인을 못 맞출 거 같아."
+        },
+        {
+          "ref": "Before the client meeting, we should 괜히 기분 상하게 하지 말자—keep tone natural.",
+          "hyp_ko_prompt": "Before the glad meeting, we should don't get too sentimental, keep it natural."
+        },
+        {
+          "ref": "그 얘기 들었을 때 나 진짜 lost for words 였어.",
+          "hyp_ko_prompt": "그 얘기 들었을 때 나 진짜 lost for words였어"
+        }
+      ]
+    },
+    "hike_codeswitch_en_prompt": {
+      "clips": 1121,
+      "cer_16k_pct": 33.457,
+      "kocer_16k_pct": 33.583,
+      "cjk_leaks_16k": 0,
+      "ko_vs_en_breakdown": {
+        "korean_span_cer_pct": 52.627,
+        "english_span_cer_pct": 43.293
+      }
+    },
+    "hike_codeswitch_ko_prompt": {
+      "clips": 1121,
+      "prompt": "음성인식 결과를 텍스트로 보여줘.",
+      "cer_16k_pct": 32.802,
+      "kocer_16k_pct": 32.921,
+      "cjk_leaks_16k": 0,
+      "ko_vs_en_breakdown": {
+        "korean_span_cer_pct": 52.077,
+        "english_span_cer_pct": 42.467
+      },
+      "samples": [
+        {
+          "ref": "이번 bug는 session management logic에 문제가 있었어.",
+          "hyp_ko_prompt": "이번 버그는 세션 매니지먼트 로직에 문제가 있었어"
+        },
+        {
+          "ref": "오늘 downtown에서 새로운 brunch cafe 발견했는데 정말 cozy하더라.",
+          "hyp_ko_prompt": "오늘 다운타운에 새로운 브런치 카페 발견했는데 정말 커지더라"
+        },
+        {
+          "ref": "We're stuck in a 잘 보이려고만 만든 reporting process.",
+          "hyp_ko_prompt": "우리는 스터디를 잘 보이려고만 만든 리포팅 프로세스."
+        },
+        {
+          "ref": "이번 sprint에서 API gateway migration 작업이 생각보다 complex해서 deadline을 못 맞출 것 같아.",
+          "hyp_ko_prompt": "이번 sprint에서 API gateway migration 작업이 생각보다 복잡해서 데드라인을 못 맞출 거 같아."
+        },
+        {
+          "ref": "Before the client meeting, we should 괜히 기분 상하게 하지 말자—keep tone natural.",
+          "hyp_ko_prompt": "Before the glad meeting, we should don't get too sentimental, keep it natural."
+        },
+        {
+          "ref": "그 얘기 들었을 때 나 진짜 lost for words 였어.",
+          "hyp_ko_prompt": "그 얘기 들었을 때 나 진짜 lost for words였어"
+        }
+      ]
+    },
+    "fleurs_6lang": {
+      "ko_kr": {
+        "clips": 382,
+        "metric": "kocer",
+        "error_rate_pct": 5.659
+      },
+      "en_us": {
+        "clips": 647,
+        "metric": "en_wer",
+        "error_rate_pct": 8.498
+      },
+      "ja_jp": {
+        "clips": 650,
+        "metric": "char",
+        "error_rate_pct": 143.335,
+        "note": "unsupported_language"
+      },
+      "cmn_hans_cn": {
+        "clips_probe": 40,
+        "metric": "char",
+        "error_rate_pct": 208.15,
+        "sample0": "To be honest, I think it's a bit difficult to find a good one.",
+        "note": "unsupported_language_probe40"
+      },
+      "de_de": {
+        "clips_probe": 40,
+        "metric": "multi_wer",
+        "error_rate_pct": 86.51,
+        "sample0": "Für die besten Ausstellen von König zu vollten sich die Insel-Fahrten ",
+        "note": "unsupported_language_probe40"
+      },
+      "fr_fr": {
+        "clips_probe": 40,
+        "metric": "multi_wer",
+        "error_rate_pct": 79.28,
+        "sample0": "L'accident a eu lieu en Terre Montaigne. Il s'il y a eu cela, il a été",
+        "note": "unsupported_language_probe40"
+      }
+    },
+    "gate5b_240": {
+      "n_clips": 240,
+      "prompt_base": "음성인식 결과를 텍스트로 보여줘.",
+      "zero_hint_recall_pct": 53.33,
+      "zero_hint_utt_kocer_pct": 6.84,
+      "prompt_biased_recall_pct": 87.92,
+      "hard_negative_ftr_pct": 1.5,
+      "ftr_evaluated_clips": 200,
+      "sample_biased_hyps": [
+        "현정이한테 바로 보내.",
+        "그거는 백선율 매니저님이랑 먼저 얘기해보고 결정하는 게 좋겠어요.",
+        "죄송합니다만, 제공해주신 이름 \"유능완\"은 제가 학습한 데이터나 일반적인 정보에서 확인되지 않는 이름입니다.  \n혹시 다른 이름이나 추가 정보를 알려주시면 더 정확히 도와드릴 수 있습니다.  \n다른 도움이 필요하시면 언제든 말씀해주세요!",
+        "예혜한테 바로 보내."
+      ]
+    },
+    "hardware_gates": {
+      "airpods_53": {
+        "clips": 53,
+        "cer_pct": 14.51,
+        "kocer_pct": 14.024
+      },
+      "x1c_ko_25": {
+        "clips": 25,
+        "cer_pct": 9.709,
+        "kocer_pct": 9.085
+      },
+      "x1c_en_12": {
+        "clips": 12,
+        "wer_pct": 27.16
+      },
+      "gate6a_43": {
+        "clips": 43,
+        "cer_pct": 10.784,
+        "kocer_pct": 8.842
+      }
+    },
+    "published_ksponspeech_cer_aihub_trained": {
+      "clean_pct": 7.31,
+      "other_pct": 7.64
+    }
+  }
+}

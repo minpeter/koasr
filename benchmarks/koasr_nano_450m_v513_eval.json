@@ -1,0 +1,74 @@
+{
+  "model": "minpeter/koasr-nano-450m",
+  "version": "v5.1.3",
+  "license": "Apache-2.0",
+  "parameters": 455985527,
+  "architecture": "CohereAsrV2 (24L encoder / 4L decoder, tied embeddings, 33x FP32 10ms alignment head)",
+  "composite_7bench_pct": 89.11,
+  "gpu_bf16": {
+    "silence_290_dither_1e5": {
+      "auto_150": 0,
+      "ko_40": 0,
+      "ctx_auto_50": 0,
+      "ctx_ko_50": 0
+    },
+    "silence_290_zero_mel": {
+      "auto_150": 0,
+      "ko_40": 0,
+      "ctx_auto_50": 0,
+      "ctx_ko_50": 0
+    },
+    "teamuniva_16k_kocer_pct": 3.33,
+    "teamuniva_8k_kocer_pct": 3.7,
+    "hike_1121_cer_pct": 16.26,
+    "hike_ko_span_cer_pct": 27.4,
+    "hike_en_span_cer_pct": 19.9,
+    "fleurs_6lang_pct": {
+      "ko_kr": 4.33,
+      "en_us": 4.64,
+      "fr_fr": 5.42,
+      "de_de": 5.07,
+      "ja_jp": 4.69,
+      "cmn_hans_cn": 10.49
+    },
+    "fleurs_6lang_mean_pct": 5.77,
+    "gate5b_240_zero_hint_recall_pct": 69.17,
+    "gate5b_240_biased_recall_pct": 90.0,
+    "gate5b_240_hard_negative_ftr_pct": 1.0
+  },
+  "cpp_cli_q8_0": {
+    "disk_mib": 503.35,
+    "peak_rss_mib": 579.91,
+    "combined_core_rtf": 1.337,
+    "silence_290_hallucinations": [
+      0,
+      0,
+      0
+    ],
+    "airpods_53_cer_pct": 11.2,
+    "airpods_44_cer_pct": 11.02,
+    "x1c_builtin_ko_cs_cer_pct": 8.25,
+    "x1c_builtin_en_wer_pct": 13.58,
+    "gate6a_x1c_clean_kocer_pct": 4.82,
+    "gate6a_x1c_verbatim_kocer_pct": 3.57,
+    "gate6b_481_clean_content_cer_pct": 12.48,
+    "gate6b_481_filler_removal_pct": 74.21,
+    "gate6b_481_word_lcs_cleanliness_pct": 98.17,
+    "gate6b_481_loops": 0,
+    "gate6b_481_cjk_kana_leaks": 0,
+    "gate5b_240_zero_hint_recall_pct": 70.42,
+    "cpp_vocabulary_60": {
+      "n_clips": 60,
+      "zero_hint_hits": 48,
+      "zero_hint_recall_pct": 80.0,
+      "biased_hits": 55,
+      "biased_recall_pct": 91.67,
+      "gain_pp": 11.67,
+      "ftr_hits": 1,
+      "ftr_pct": 1.67
+    },
+    "panel40_macro_4slice_pct": 12.76,
+    "sha256_q8_0": "6d622caeccf1562ae0ba5a58f62c0210abed43f0be16b093015fbf25ab18c93d",
+    "sha256_bf16": "7a068856610a883e22c9087b2a59edabbbbd39334d4f9a088a591bffe4c8f956"
+  }
+}

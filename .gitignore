@@ -1,16 +1,13 @@
-# LaTeX build artifacts
-*.aux
-*.log
-*.out
-*.toc
-*.lof
-*.lot
-*.fls
-*.fdb_latexmk
-*.synctex.gz
-*.blg
-paper/main.pdf
-paper/pages/
+# Model weights & audio artifacts (never commit binaries)
+*.gguf
+*.safetensors
+*.wav
+*.opus
+*.flac
+*.mp3
+*.pt
+*.pth
+*.pkl.gz
 
 # Python
 __pycache__/
