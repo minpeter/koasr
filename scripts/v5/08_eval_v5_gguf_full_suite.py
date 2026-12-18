@@ -33,15 +33,94 @@ import numpy as np
 import soundfile as sf
 from scipy.signal import resample_poly
 
-CLI_BIN = "./transcribe.cpp/build/bin/transcribe-cli"
+try:
+    import soxr  # type: ignore[import-not-found]
+except Exception:
+    soxr = None  # type: ignore[assignment]
+
+CLI_BIN = os.environ.get("TRANSCRIBE_CLI_BIN", "./transcribe.cpp/build/bin/transcribe-cli")
 HANZI_RE = re.compile(r"[\u4e00-\u9fff\u3400-\u4dbf]")
 
-sys.path.insert(0, "/data/koasr_vnext/v4/scripts")
-_ev7_spec = importlib.util.spec_from_file_location("ev7", "/data/koasr_vnext/v4/scripts/07_eval_v4_full_suite.py")
-assert _ev7_spec and _ev7_spec.loader
-ev7 = importlib.util.module_from_spec(_ev7_spec)
-sys.modules["ev7"] = ev7
-_ev7_spec.loader.exec_module(ev7)
+_EV7_MODULE: Any = None
+
+
+def _get_ev7() -> Any:
+    global _EV7_MODULE
+    if _EV7_MODULE is not None:
+        return _EV7_MODULE
+    candidates = [
+        Path("/data/koasr_vnext/v4/scripts/07_eval_v4_full_suite.py"),
+        Path(__file__).resolve().parent.parent / "07_eval_v4_full_suite.py",
+    ]
+    ev7_path = next((p for p in candidates if p.exists()), candidates[0])
+    if str(ev7_path.parent) not in sys.path:
+        sys.path.insert(0, str(ev7_path.parent))
+    spec = importlib.util.spec_from_file_location("ev7", str(ev7_path))
+    assert spec and spec.loader, f"Failed to load {ev7_path}"
+    mod = importlib.util.module_from_spec(spec)
+    sys.modules["ev7"] = mod
+    spec.loader.exec_module(mod)
+    _EV7_MODULE = mod
+    return mod
+
+
+def _prepare_single_wav(
+    idx: int,
+    item: Any,
+    tmp_dir: Path,
+    *,
+    resampler: str = "scipy",
+) -> str:
+    if isinstance(item, (str, Path)):
+        w, sr = sf.read(str(item), dtype="float32")
+    else:
+        w, sr = item
+    w = np.asarray(w, dtype=np.float32)
+    if w.ndim > 1:
+        w = w.mean(axis=-1)
+    sr_i = int(sr)
+    if sr_i != 16000 and len(w) > 0:
+        if resampler in ("soxr", "auto") and soxr is not None:
+            w = soxr.resample(w, sr_i, 16000, quality="HQ").astype(np.float32)
+        else:
+            g = gcd(sr_i, 16000)
+            w = resample_poly(w, 16000 // g, sr_i // g).astype(np.float32)
+    if len(w) == 0:
+        w = np.zeros(1600, dtype=np.float32)
+    wp = str(tmp_dir / f"u_{idx:06d}.wav")
+    sf.write(wp, np.clip(w, -1.0, 1.0), 16000, subtype="PCM_16")
+    return wp
+
+
+def prepare_wav_batch(
+    audios: Sequence[Any],
+    tmp_dir: Path,
+    *,
+    max_workers: Optional[int] = None,
+    resampler: str = "scipy",
+) -> List[str]:
+    """Prepare 16kHz mono PCM_16 temp WAVs in deterministic input order using parallel threads.
+
+    `scipy.signal.resample_poly` (`upfirdn`), `soxr.resample`, and `libsndfile` all release the GIL
+    in C, so `ThreadPoolExecutor` scales across cores without pickling large in-memory numpy arrays.
+    With `resampler="scipy"` (default), output WAV bytes are bit-for-bit identical to the serial path.
+    """
+    if resampler not in ("scipy", "soxr", "auto"):
+        raise ValueError(f"Unsupported resampler: {resampler}")
+    n = len(audios)
+    if n == 0:
+        return []
+    workers = max_workers if max_workers is not None else min(16, os.cpu_count() or 4)
+    workers = max(1, min(int(workers), n))
+    if workers <= 1:
+        return [_prepare_single_wav(idx, item, tmp_dir, resampler=resampler) for idx, item in enumerate(audios)]
+
+    def _job(pair: Tuple[int, Any]) -> str:
+        idx, item = pair
+        return _prepare_single_wav(idx, item, tmp_dir, resampler=resampler)
+
+    with ThreadPoolExecutor(max_workers=workers) as ex:
+        return list(ex.map(_job, enumerate(audios)))
 
 
 @dataclass
@@ -60,12 +139,16 @@ class TranscribeCliGGUFWrapper:
         transcript_mode: str = "clean",
         n_workers: int = 6,
         threads_per_worker: int = 4,
+        prep_workers: Optional[int] = None,
+        resampler: str = "scipy",
     ) -> None:
         self.gguf_path = str(gguf_path)
         self.engine = "cohere"  # Enables BOTH clean & verbatim modes in Gate 6B!
         self.transcript_mode = transcript_mode
         self.n_workers = max(1, int(n_workers))
         self.threads_per_worker = max(1, int(threads_per_worker))
+        self.prep_workers = prep_workers
+        self.resampler = resampler
 
     def _run_chunk(self, wav_paths: List[str], language: Optional[str], style: str) -> List[str]:
         if not wav_paths:
@@ -93,6 +176,8 @@ class TranscribeCliGGUFWrapper:
                 continue
             try:
                 d = json.loads(ln)
+                if d.get("type") == "batch_header":
+                    continue
                 txt = str(d.get("text") or "").strip()
                 fp = str(d.get("file") or d.get("path") or "")
                 if fp:
@@ -128,23 +213,12 @@ class TranscribeCliGGUFWrapper:
             style = "clean"
         tmp_dir = Path(tempfile.mkdtemp(prefix="v5_cli_eval_"))
         try:
-            wav_paths: List[str] = []
-            for idx, item in enumerate(audios):
-                if isinstance(item, (str, Path)):
-                    w, sr = sf.read(str(item), dtype="float32")
-                else:
-                    w, sr = item
-                w = np.asarray(w, dtype=np.float32)
-                if w.ndim > 1:
-                    w = w.mean(axis=-1)
-                if int(sr) != 16000 and len(w) > 0:
-                    g = gcd(int(sr), 16000)
-                    w = resample_poly(w, 16000 // g, int(sr) // g).astype(np.float32)
-                if len(w) == 0:
-                    w = np.zeros(1600, dtype=np.float32)
-                wp = str(tmp_dir / f"u_{idx:06d}.wav")
-                sf.write(wp, np.clip(w, -1.0, 1.0), 16000, subtype="PCM_16")
-                wav_paths.append(wp)
+            wav_paths = prepare_wav_batch(
+                audios,
+                tmp_dir,
+                max_workers=self.prep_workers,
+                resampler=self.resampler,
+            )
 
             n_w = min(self.n_workers, max(1, len(wav_paths) // 2))
             if n_w <= 1:
@@ -183,7 +257,7 @@ def eval_panel40(wrapper: TranscribeCliGGUFWrapper, out_dir: Path) -> Dict[str, 
         hyps[it["utt_id"]] = h
         if HANZI_RE.search(h):
             cjk += 1
-        ek, lk, _ = ev7.measure_kocer_errors(ref, h)
+        ek, lk, _ = _get_ev7().measure_kocer_errors(ref, h)
         agg = by_sl.setdefault(sl, [0.0, 0.0])
         agg[0] += float(ek)
         agg[1] += float(lk)
@@ -200,8 +274,11 @@ def main() -> int:
     ap.add_argument("--suites", type=str, default="panel40,gate6b,custom_gates,korean_core,ksponspeech")
     ap.add_argument("--workers", type=int, default=6)
     ap.add_argument("--threads", type=int, default=4)
+    ap.add_argument("--prep-workers", type=int, default=None)
+    ap.add_argument("--resampler", type=str, default="scipy", choices=("scipy", "soxr", "auto"))
     args = ap.parse_args()
 
+    ev7 = _get_ev7()
     args.out_dir.mkdir(parents=True, exist_ok=True)
     active = {s.strip().lower() for s in args.suites.split(",") if s.strip()}
     wrapper = TranscribeCliGGUFWrapper(
@@ -209,6 +286,8 @@ def main() -> int:
         transcript_mode="clean",
         n_workers=args.workers,
         threads_per_worker=args.threads,
+        prep_workers=args.prep_workers,
+        resampler=args.resampler,
     )
     t0 = time.time()
     out_p = args.out_dir / "v5_gguf_eval_report.json"

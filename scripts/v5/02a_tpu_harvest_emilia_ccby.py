@@ -18,7 +18,10 @@ from __future__ import annotations
 import argparse
 import concurrent.futures
 import gzip
+import io
 import json
+import math
+import multiprocessing
 import os
 import pickle
 import re
@@ -26,12 +29,43 @@ import shutil
 import subprocess
 import tarfile
 import tempfile
+import threading
 import time
 import unicodedata
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Set, Tuple
 
-from huggingface_hub import hf_hub_download
+try:
+    from huggingface_hub import hf_hub_download
+except ImportError:  # pragma: no cover - optional for offline/unit-test imports
+    hf_hub_download = None  # type: ignore[assignment]
+
+try:
+    import av  # type: ignore[import-not-found]
+
+    av.logging.set_level(av.logging.ERROR)
+except Exception:
+    av = None  # type: ignore[assignment]
+
+try:
+    import numpy as np
+except Exception:
+    np = None  # type: ignore[assignment]
+
+try:
+    import soundfile as sf
+except Exception:
+    sf = None  # type: ignore[assignment]
+
+try:
+    import soxr  # type: ignore[import-not-found]
+except Exception:
+    soxr = None  # type: ignore[assignment]
+
+try:
+    from scipy.signal import resample_poly as _scipy_resample_poly
+except Exception:
+    _scipy_resample_poly = None
 
 V4_ROOT = Path("/data/koasr_vnext")
 V5_ROOT = V4_ROOT / "v5"
@@ -106,8 +140,83 @@ def ensure_v4_bundle() -> None:
     print(f"Unpacked V4 bundle in {time.time()-t0:.1f}s total!", flush=True)
 
 
-def transcode_mp3_bytes_to_opus(mp3_bytes: bytes, out_opus: Path) -> bool:
-    out_opus.parent.mkdir(parents=True, exist_ok=True)
+def _resample_to_16k(wav: Any, sr: int) -> Optional[Any]:
+    if sr == 16000:
+        return np.asarray(wav, dtype=np.float32)
+    if soxr is not None:
+        return np.asarray(soxr.resample(wav, sr, 16000, quality="HQ"), dtype=np.float32)
+    if _scipy_resample_poly is not None:
+        g = math.gcd(sr, 16000)
+        return np.asarray(_scipy_resample_poly(wav, 16000 // g, sr // g), dtype=np.float32)
+    return None
+
+
+def _transcode_mp3_bytes_to_opus_pyav(mp3_bytes: bytes, out_opus: Path) -> bool:
+    if av is None or not mp3_bytes:
+        return False
+    tmp_path = out_opus.with_name(f".{out_opus.name}.{os.getpid()}.{threading.get_ident()}.tmp.ogg")
+    try:
+        with av.open(io.BytesIO(mp3_bytes), mode="r") as inp:
+            if not inp.streams.audio:
+                return False
+            with av.open(str(tmp_path), mode="w", format="ogg") as outc:
+                out_stream = outc.add_stream("libopus", rate=16000, layout="mono")
+                out_stream.bit_rate = 24000
+                out_stream.options = {"vbr": "on"}
+                resampler = av.AudioResampler(format="s16", layout="mono", rate=16000)
+                for frame in inp.decode(audio=0):
+                    for rf in resampler.resample(frame):
+                        for pkt in out_stream.encode(rf):
+                            outc.mux(pkt)
+                for rf in resampler.resample(None):
+                    for pkt in out_stream.encode(rf):
+                        outc.mux(pkt)
+                for pkt in out_stream.encode(None):
+                    outc.mux(pkt)
+        if tmp_path.exists() and tmp_path.stat().st_size > 200:
+            os.replace(tmp_path, out_opus)
+            return True
+        return False
+    except Exception:
+        return False
+    finally:
+        if tmp_path.exists():
+            try:
+                tmp_path.unlink()
+            except OSError:
+                pass
+
+
+def _transcode_mp3_bytes_to_opus_soundfile(mp3_bytes: bytes, out_opus: Path) -> bool:
+    if sf is None or np is None or not mp3_bytes:
+        return False
+    tmp_path = out_opus.with_name(f".{out_opus.name}.{os.getpid()}.{threading.get_ident()}.tmp.ogg")
+    try:
+        wav, sr = sf.read(io.BytesIO(mp3_bytes), dtype="float32")
+        wav = np.asarray(wav, dtype=np.float32)
+        if wav.ndim > 1:
+            wav = wav.mean(axis=-1)
+        if len(wav) == 0:
+            return False
+        wav16 = _resample_to_16k(wav, int(sr))
+        if wav16 is None or len(wav16) == 0:
+            return False
+        sf.write(str(tmp_path), np.clip(wav16, -1.0, 1.0), 16000, format="OGG", subtype="OPUS")
+        if tmp_path.exists() and tmp_path.stat().st_size > 200:
+            os.replace(tmp_path, out_opus)
+            return True
+        return False
+    except Exception:
+        return False
+    finally:
+        if tmp_path.exists():
+            try:
+                tmp_path.unlink()
+            except OSError:
+                pass
+
+
+def _transcode_mp3_bytes_to_opus_ffmpeg(mp3_bytes: bytes, out_opus: Path) -> bool:
     r = subprocess.run(
         [
             "ffmpeg", "-hide_banner", "-loglevel", "error", "-y",
@@ -122,7 +231,145 @@ def transcode_mp3_bytes_to_opus(mp3_bytes: bytes, out_opus: Path) -> bool:
     return r.returncode == 0 and out_opus.exists() and out_opus.stat().st_size > 200
 
 
-def process_one_tar(shard_idx: int, blocker: FastBlocker, max_workers: int) -> Tuple[List[Dict[str, Any]], Dict[str, int]]:
+def decode_audio_bytes_to_pcm16k(audio_bytes: bytes, *, backend: str = "auto") -> Optional[Any]:
+    """Decode encoded audio bytes (MP3/Opus/WAV/FLAC) to mono 16kHz float32 PCM in-process."""
+    if not audio_bytes or np is None:
+        return None
+    if backend not in ("auto", "pyav", "soundfile", "ffmpeg"):
+        raise ValueError(f"Unsupported backend: {backend}")
+
+    if backend in ("auto", "pyav") and av is not None:
+        try:
+            chunks = []
+            with av.open(io.BytesIO(audio_bytes), mode="r") as inp:
+                if inp.streams.audio:
+                    resampler = av.AudioResampler(format="flt", layout="mono", rate=16000)
+                    for frame in inp.decode(audio=0):
+                        for rf in resampler.resample(frame):
+                            chunks.append(rf.to_ndarray().reshape(-1))
+                    for rf in resampler.resample(None):
+                        chunks.append(rf.to_ndarray().reshape(-1))
+            if chunks:
+                return np.concatenate(chunks).astype(np.float32, copy=False)
+        except Exception:
+            if backend == "pyav":
+                return None
+
+    if backend in ("auto", "soundfile") and sf is not None:
+        try:
+            wav, sr = sf.read(io.BytesIO(audio_bytes), dtype="float32")
+            wav = np.asarray(wav, dtype=np.float32)
+            if wav.ndim > 1:
+                wav = wav.mean(axis=-1)
+            wav16 = _resample_to_16k(wav, int(sr))
+            if wav16 is not None and len(wav16) > 0:
+                return wav16
+        except Exception:
+            if backend == "soundfile":
+                return None
+
+    if backend in ("auto", "ffmpeg"):
+        r = subprocess.run(
+            ["ffmpeg", "-hide_banner", "-loglevel", "error", "-i", "pipe:0", "-ac", "1", "-ar", "16000", "-f", "s16le", "-"],
+            input=audio_bytes,
+            capture_output=True,
+        )
+        if r.returncode == 0 and len(r.stdout) >= 2:
+            return np.frombuffer(r.stdout, dtype=np.int16).astype(np.float32) / 32768.0
+    return None
+
+
+def transcode_mp3_bytes_to_opus(mp3_bytes: bytes, out_opus: Path, *, backend: str = "auto") -> bool:
+    """Transcode MP3 bytes to 16kHz mono 24kbps VBR Opus in-process (PyAV -> soundfile -> ffmpeg fallback)."""
+    out_opus.parent.mkdir(parents=True, exist_ok=True)
+    if backend == "pyav":
+        return _transcode_mp3_bytes_to_opus_pyav(mp3_bytes, out_opus)
+    if backend == "soundfile":
+        return _transcode_mp3_bytes_to_opus_soundfile(mp3_bytes, out_opus)
+    if backend == "ffmpeg":
+        return _transcode_mp3_bytes_to_opus_ffmpeg(mp3_bytes, out_opus)
+    if backend != "auto":
+        raise ValueError(f"Unsupported backend: {backend}")
+
+    if _transcode_mp3_bytes_to_opus_pyav(mp3_bytes, out_opus):
+        return True
+    if _transcode_mp3_bytes_to_opus_soundfile(mp3_bytes, out_opus):
+        return True
+    return _transcode_mp3_bytes_to_opus_ffmpeg(mp3_bytes, out_opus)
+
+
+def _transcode_batch_worker(args: Tuple[bytes, str, str]) -> bool:
+    mp3_bytes, out_opus_str, backend = args
+    return transcode_mp3_bytes_to_opus(mp3_bytes, Path(out_opus_str), backend=backend)
+
+
+def transcode_batch_to_opus(
+    items: List[Tuple[bytes, Path]],
+    *,
+    max_workers: int = 16,
+    backend: str = "auto",
+    executor: Optional[concurrent.futures.Executor] = None,
+) -> List[bool]:
+    """Transcode a batch of MP3 byte blobs to 16kHz mono 24kbps Opus.
+
+    Uses `ProcessPoolExecutor` for in-process backends (`auto`/`pyav`/`soundfile`) to avoid
+    Python GIL contention across per-frame Cython/cffi codec loops while eliminating per-clip
+    `ffmpeg` fork/exec storms. Pass a persistent `executor` to amortize worker startup across shards.
+    """
+    if not items:
+        return []
+    workers = max(1, min(int(max_workers), len(items)))
+    if workers <= 1:
+        return [transcode_mp3_bytes_to_opus(b, p, backend=backend) for b, p in items]
+
+    if backend == "ffmpeg":
+        with concurrent.futures.ThreadPoolExecutor(max_workers=workers) as ex:
+            return list(ex.map(lambda it: transcode_mp3_bytes_to_opus(it[0], it[1], backend="ffmpeg"), items))
+
+    payload = [(b, str(p), backend) for b, p in items]
+    if executor is not None:
+        return list(executor.map(_transcode_batch_worker, payload))
+    mp_ctx = multiprocessing.get_context("spawn")
+    with concurrent.futures.ProcessPoolExecutor(max_workers=workers, mp_context=mp_ctx) as ex:
+        return list(ex.map(_transcode_batch_worker, payload))
+
+
+def _harvest_row_from_meta(shard_name: str, stem: str, meta: Dict[str, Any], out_audio: Path) -> Dict[str, Any]:
+    txt = str(meta.get("text") or "").strip()
+    dur = float(meta.get("duration") or 0.0)
+    parts = stem.split("_")
+    vid_id = parts[1] if len(parts) >= 3 and len(parts[1]) == 11 else stem[:16]
+    is_cs = bool(ENG_WORD_RE.search(txt))
+    is_spont = bool(FILLER_RE.search(txt))
+    return {
+        "id": f"emilia_{shard_name}_{stem}",
+        "audio_path": str(out_audio),
+        "duration_s": round(dur, 3),
+        "source": "emilia_yodas_ko",
+        "license": "CC-BY-4.0",
+        "lang": "ko",
+        "emilia_whisper_text": txt,
+        "dnsmos": round(float(meta.get("dnsmos") or 0.0), 3),
+        "speaker_id": f"emilia::{meta.get('speaker') or vid_id}",
+        "video_id": vid_id,
+        "parent_id": f"emilia_{shard_name}_{stem}",
+        "domain": "emilia_cs" if is_cs else ("emilia_spontaneous" if is_spont else "emilia_general"),
+        "is_cs": is_cs,
+        "is_spont": is_spont,
+        "shard": shard_name,
+    }
+
+
+def process_one_tar(
+    shard_idx: int,
+    blocker: FastBlocker,
+    max_workers: int,
+    *,
+    transcode_opus: bool = False,
+    transcode_backend: str = "auto",
+    transcode_executor: Optional[concurrent.futures.Executor] = None,
+) -> Tuple[List[Dict[str, Any]], Dict[str, int]]:
+    assert hf_hub_download is not None, "huggingface_hub is required to download Emilia shards"
     shard_name = f"KO-B{shard_idx:06d}"
     hf_rel = f"KO/{shard_name}.tar"
     t0 = time.time()
@@ -186,49 +433,55 @@ def process_one_tar(shard_idx: int, blocker: FastBlocker, max_workers: int) -> T
         if leak_reason:
             stats["drop_leak"] += 1
             continue
-        out_audio = shard_opus_dir / f"{stem}.mp3"
+        out_ext = ".opus" if transcode_opus else ".mp3"
+        out_audio = shard_opus_dir / f"{stem}{out_ext}"
         jobs.append((stem, meta, raw_aud, out_audio))
 
+    shard_opus_dir.mkdir(parents=True, exist_ok=True)
     kept_rows: List[Dict[str, Any]] = []
 
-    def _run_job(item: Tuple[str, Dict[str, Any], bytes, Path]) -> Optional[Dict[str, Any]]:
-        stem, meta, raw_aud, out_audio = item
-        if not out_audio.exists():
-            out_audio.parent.mkdir(parents=True, exist_ok=True)
-            out_audio.write_bytes(raw_aud)
-        txt = str(meta.get("text") or "").strip()
-        dur = float(meta.get("duration") or 0.0)
-        parts = stem.split("_")
-        vid_id = parts[1] if len(parts) >= 3 and len(parts[1]) == 11 else stem[:16]
-        is_cs = bool(ENG_WORD_RE.search(txt))
-        is_spont = bool(FILLER_RE.search(txt))
-        return {
-            "id": f"emilia_{shard_name}_{stem}",
-            "audio_path": str(out_audio),
-            "duration_s": round(dur, 3),
-            "source": "emilia_yodas_ko",
-            "license": "CC-BY-4.0",
-            "lang": "ko",
-            "emilia_whisper_text": txt,
-            "dnsmos": round(float(meta.get("dnsmos") or 0.0), 3),
-            "speaker_id": f"emilia::{meta.get('speaker') or vid_id}",
-            "video_id": vid_id,
-            "parent_id": f"emilia_{shard_name}_{stem}",
-            "domain": "emilia_cs" if is_cs else ("emilia_spontaneous" if is_spont else "emilia_general"),
-            "is_cs": is_cs,
-            "is_spont": is_spont,
-            "shard": shard_name,
-        }
-
-    with concurrent.futures.ThreadPoolExecutor(max_workers=max_workers) as ex:
-        for res in ex.map(_run_job, jobs):
-            if res is None:
+    if transcode_opus:
+        to_encode_idx: List[int] = []
+        to_encode_items: List[Tuple[bytes, Path]] = []
+        for idx, (_stem, _meta, raw_aud, out_audio) in enumerate(jobs):
+            if not out_audio.exists():
+                to_encode_idx.append(idx)
+                to_encode_items.append((raw_aud, out_audio))
+        ok_flags = [True] * len(jobs)
+        if to_encode_items:
+            enc_res = transcode_batch_to_opus(
+                to_encode_items,
+                max_workers=max_workers,
+                backend=transcode_backend,
+                executor=transcode_executor,
+            )
+            for idx, ok in zip(to_encode_idx, enc_res):
+                ok_flags[idx] = ok
+        for (stem, meta, _raw_aud, out_audio), ok in zip(jobs, ok_flags):
+            if not ok:
                 stats["drop_enc"] += 1
-            else:
-                kept_rows.append(res)
-                stats["kept"] += 1
-                if res["is_cs"]:
-                    stats["cs_kept"] += 1
+                continue
+            row = _harvest_row_from_meta(shard_name, stem, meta, out_audio)
+            kept_rows.append(row)
+            stats["kept"] += 1
+            if row["is_cs"]:
+                stats["cs_kept"] += 1
+    else:
+        def _run_job(item: Tuple[str, Dict[str, Any], bytes, Path]) -> Optional[Dict[str, Any]]:
+            stem, meta, raw_aud, out_audio = item
+            if not out_audio.exists():
+                out_audio.write_bytes(raw_aud)
+            return _harvest_row_from_meta(shard_name, stem, meta, out_audio)
+
+        with concurrent.futures.ThreadPoolExecutor(max_workers=max_workers) as ex:
+            for res in ex.map(_run_job, jobs):
+                if res is None:
+                    stats["drop_enc"] += 1
+                else:
+                    kept_rows.append(res)
+                    stats["kept"] += 1
+                    if res["is_cs"]:
+                        stats["cs_kept"] += 1
 
     tot_h = sum(r["duration_s"] for r in kept_rows) / 3600.0
     print(
@@ -245,6 +498,8 @@ def main() -> int:
     ap.add_argument("--max-shards", type=int, default=65)
     ap.add_argument("--workers", type=int, default=16)
     ap.add_argument("--skip-v4-bundle", action="store_true")
+    ap.add_argument("--transcode-opus", action="store_true", help="Transcode MP3 clips in-process to 16kHz mono 24kbps Opus")
+    ap.add_argument("--transcode-backend", type=str, default="auto", choices=("auto", "pyav", "soundfile", "ffmpeg"))
     args = ap.parse_args()
 
     V5_ROOT.mkdir(parents=True, exist_ok=True)
@@ -277,25 +532,42 @@ def main() -> int:
 
     # Stride across all 208 shards (step=3) for maximum speaker & topic diversity!
     shard_order = [(i * 3) % 208 for i in range(208)][: args.max_shards]
-    with open(MANIFEST_OUT, "a", encoding="utf-8", buffering=1) as fh:
-        for sidx in shard_order:
-            if cum_hours >= args.target_hours:
-                break
-            sname = f"KO-B{sidx:06d}"
-            if sname in done_shards:
-                continue
-            try:
-                rows, _ = process_one_tar(sidx, blocker, args.workers)
-                for r in rows:
-                    fh.write(json.dumps(r, ensure_ascii=False) + "\n")
-                    cum_hours += r["duration_s"] / 3600.0
-                    cum_clips += 1
-                done_shards.add(sname)
-                with open(DONE_SHARDS_FILE, "a", encoding="utf-8") as df:
-                    df.write(sname + "\n")
-                print(f"  ==> CUMULATIVE EMILIA-YODAS KO: {cum_clips:,} clips | {cum_hours:.2f}h / {args.target_hours:.0f}h", flush=True)
-            except Exception as e:
-                print(f"  WARN shard {sname} failed: {e}", flush=True)
+    pool: Optional[concurrent.futures.ProcessPoolExecutor] = None
+    if args.transcode_opus and args.transcode_backend != "ffmpeg" and args.workers > 1:
+        pool = concurrent.futures.ProcessPoolExecutor(
+            max_workers=args.workers,
+            mp_context=multiprocessing.get_context("spawn"),
+        )
+    try:
+        with open(MANIFEST_OUT, "a", encoding="utf-8", buffering=1) as fh:
+            for sidx in shard_order:
+                if cum_hours >= args.target_hours:
+                    break
+                sname = f"KO-B{sidx:06d}"
+                if sname in done_shards:
+                    continue
+                try:
+                    rows, _ = process_one_tar(
+                        sidx,
+                        blocker,
+                        args.workers,
+                        transcode_opus=args.transcode_opus,
+                        transcode_backend=args.transcode_backend,
+                        transcode_executor=pool,
+                    )
+                    for r in rows:
+                        fh.write(json.dumps(r, ensure_ascii=False) + "\n")
+                        cum_hours += r["duration_s"] / 3600.0
+                        cum_clips += 1
+                    done_shards.add(sname)
+                    with open(DONE_SHARDS_FILE, "a", encoding="utf-8") as df:
+                        df.write(sname + "\n")
+                    print(f"  ==> CUMULATIVE EMILIA-YODAS KO: {cum_clips:,} clips | {cum_hours:.2f}h / {args.target_hours:.0f}h", flush=True)
+                except Exception as e:
+                    print(f"  WARN shard {sname} failed: {e}", flush=True)
+    finally:
+        if pool is not None:
+            pool.shutdown(wait=True)
 
     print(f"=== HARVEST COMPLETE: {cum_clips:,} clips ({cum_hours:.2f}h CC-BY-4.0, 0% leak) -> {MANIFEST_OUT} ===", flush=True)
     return 0

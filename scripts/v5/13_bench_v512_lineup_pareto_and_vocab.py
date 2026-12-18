@@ -9,6 +9,7 @@
 """
 from __future__ import annotations
 
+import argparse
 import hashlib
 import json
 import math
@@ -17,14 +18,20 @@ import re
 import subprocess
 import tempfile
 import time
+from collections import defaultdict
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
-from typing import Dict, List, Tuple
+from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 import soundfile as sf
 from scipy.signal import resample_poly
 
-CLI_BIN = "./transcribe.cpp/build/bin/transcribe-cli"
+try:
+    import soxr  # type: ignore[import-not-found]
+except Exception:
+    soxr = None  # type: ignore[assignment]
+
+CLI_BIN = os.environ.get("TRANSCRIBE_CLI_BIN", "./transcribe.cpp/build/bin/transcribe-cli")
 OUT_JSON = Path("/data/koasr_vnext/v5/eval_results/v512_lineup_controlled_pareto_and_vocab.json")
 
 MODELS = [
@@ -64,15 +71,120 @@ def resolve_clip(path_str: str, fallback_key: str) -> str:
     raise FileNotFoundError(path_str)
 
 
-def prep_wav16(src_path: str, dst_path: Path) -> float:
+def prep_wav16(src_path: str, dst_path: Path, *, use_soxr: bool = False) -> float:
     w, sr = sf.read(src_path, dtype="float32")
     if w.ndim > 1:
         w = w.mean(axis=1)
     if sr != 16000:
-        g = math.gcd(sr, 16000)
-        w = resample_poly(w, 16000 // g, sr // g).astype("float32")
+        if use_soxr and soxr is not None:
+            w = soxr.resample(w, sr, 16000, quality="HQ").astype("float32")
+        else:
+            g = math.gcd(sr, 16000)
+            w = resample_poly(w, 16000 // g, sr // g).astype("float32")
     sf.write(str(dst_path), w, 16000, subtype="PCM_16")
     return round(len(w) / 16000.0, 3)
+
+
+def _run_cli_batch(
+    gguf: str,
+    wav_paths: Sequence[str],
+    *,
+    vocab_list: Optional[Sequence[str]] = None,
+    threads: int = 2,
+    cli_bin: Optional[str] = None,
+) -> Dict[str, str]:
+    """Run one `transcribe-cli --batch --batch-jsonl` pass, loading the GGUF once for all wav_paths."""
+    unique_paths = list(dict.fromkeys(str(p) for p in wav_paths))
+    if not unique_paths:
+        return {}
+    with tempfile.TemporaryDirectory(prefix="v512_vocab_batch_") as td:
+        list_file = Path(td) / "batch.list"
+        list_file.write_text("\n".join(unique_paths) + "\n", encoding="utf-8")
+        cmd = [
+            cli_bin or CLI_BIN,
+            "-m", gguf,
+            "--batch", str(list_file),
+            "--batch-jsonl",
+            "--threads", str(threads),
+            "-l", "ko",
+            "--style", "clean",
+            "--timestamps", "none",
+            "-q",
+        ]
+        if vocab_list:
+            cmd += ["--vocabulary", ", ".join(vocab_list)]
+        r = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace")
+
+    by_path: Dict[str, str] = {}
+    ordered: List[str] = []
+    for ln in r.stdout.splitlines():
+        ln = ln.strip()
+        if not ln or not ln.startswith("{"):
+            continue
+        try:
+            d = json.loads(ln)
+        except Exception:
+            continue
+        if d.get("type") == "batch_header":
+            continue
+        txt = str(d.get("text") or "").strip()
+        fp = str(d.get("file") or d.get("path") or "")
+        if fp:
+            by_path[fp] = txt
+        ordered.append(txt)
+    if len(by_path) == len(unique_paths):
+        return by_path
+    if len(ordered) == len(unique_paths):
+        return dict(zip(unique_paths, ordered))
+    return {p: by_path.get(p, "") for p in unique_paths}
+
+
+def build_pooled_vocab_items(
+    clip_entries: Sequence[Tuple[Path, str]],
+    all_names: Sequence[str],
+    *,
+    pool_size: int = 20,
+) -> List[Tuple[Path, str, List[str], List[str]]]:
+    """Partition clips into disjoint fixed-size vocabulary pools so `--batch` shares 1 GGUF load per pool.
+
+    Every clip gets a `pos_vocab` of exact size `pool_size` (its target + `pool_size - 1` distractors)
+    and a disjoint `neg_vocab` of exact size `pool_size - 1` containing zero occurrences of its target.
+    """
+    slice_unique = list(dict.fromkeys(nm for _, nm in clip_entries))
+    slice_set = set(slice_unique)
+    extra_pool = [n for n in dict.fromkeys(all_names) if n not in slice_set]
+    extra_idx = 0
+
+    pools: List[List[str]] = []
+    for start in range(0, len(slice_unique), pool_size):
+        chunk = list(slice_unique[start : start + pool_size])
+        while len(chunk) < pool_size and extra_idx < len(extra_pool):
+            chunk.append(extra_pool[extra_idx])
+            extra_idx += 1
+        pools.append(chunk)
+
+    name_to_pool: Dict[str, int] = {}
+    for g_idx, pool in enumerate(pools):
+        for nm in pool:
+            name_to_pool.setdefault(nm, g_idx)
+
+    fallback_neg = extra_pool[extra_idx : extra_idx + pool_size - 1]
+    if len(fallback_neg) < pool_size - 1:
+        fallback_neg = extra_pool[: pool_size - 1]
+
+    items: List[Tuple[Path, str, List[str], List[str]]] = []
+    for wp, nm in clip_entries:
+        g_idx = name_to_pool[nm]
+        pos_vocab = list(pools[g_idx])
+        if len(pools) > 1:
+            neg_pool = pools[(g_idx + 1) % len(pools)]
+            neg_vocab = [d for d in neg_pool if d != nm][: pool_size - 1]
+        elif fallback_neg:
+            neg_vocab = [d for d in fallback_neg if d != nm][: pool_size - 1]
+        else:
+            neg_vocab = [d for d in pos_vocab if d != nm][: pool_size - 1]
+        items.append((wp, nm, pos_vocab, neg_vocab))
+    return items
 
 
 def bench_cpu_single(gguf: str, wav_path: Path, dur_s: float) -> Dict[str, object]:
@@ -103,48 +215,105 @@ def bench_cpu_single(gguf: str, wav_path: Path, dur_s: float) -> Dict[str, objec
     }
 
 
-def bench_cpp_vocabulary_60(gguf: str, wav_items: List[Tuple[Path, str, List[str]]]) -> Dict[str, object]:
-    def _run_one(item: Tuple[Path, str, List[str]]) -> Tuple[int, int, int]:
-        wp, nm, negs = item
+def bench_cpp_vocabulary_60(
+    gguf: str,
+    wav_items: Sequence[Tuple[Any, ...]],
+    *,
+    n_workers: int = 4,
+    threads_per_worker: int = 2,
+    cli_bin: Optional[str] = None,
+) -> Dict[str, object]:
+    """Run zero-hint, biased (+target), and FTR (-target) hotword eval via grouped `transcribe-cli --batch`.
+
+    Accepts either 4-tuples `(wav_path, target_name, pos_vocab, neg_vocab)` (e.g. from `build_pooled_vocab_items`,
+    requiring only 7 cold GGUF loads for 60 clips instead of 180) or legacy 3-tuples `(wav_path, target_name, negs)`.
+    """
+    normalized: List[Tuple[str, str, Tuple[str, ...], Tuple[str, ...]]] = []
+    grouped_paths: Dict[Tuple[str, ...], List[str]] = defaultdict(list)
+
+    for item in wav_items:
+        if len(item) == 4:
+            wp, nm, pos_vocab, neg_vocab = item
+            pos_key = tuple(pos_vocab)
+            neg_key = tuple(neg_vocab)
+        elif len(item) == 3:
+            wp, nm, negs = item
+            pos_key = tuple([nm] + list(negs))
+            neg_key = tuple(negs)
+        else:
+            raise ValueError(f"Expected 3-tuple or 4-tuple item, got len={len(item)}")
+        wp_s = str(wp)
+        normalized.append((wp_s, str(nm), pos_key, neg_key))
+        grouped_paths[()].append(wp_s)
+        grouped_paths[pos_key].append(wp_s)
+        grouped_paths[neg_key].append(wp_s)
+
+    # Deduplicate wav paths per vocabulary group and schedule largest batches first (LPT)
+    batch_jobs: List[Tuple[Tuple[str, ...], List[str]]] = [
+        (vkey, list(dict.fromkeys(paths))) for vkey, paths in grouped_paths.items()
+    ]
+    batch_jobs.sort(key=lambda kv: (-len(kv[1]), kv[0]))
+
+    def _run_job(job: Tuple[Tuple[str, ...], List[str]]) -> Tuple[Tuple[str, ...], Dict[str, str]]:
+        vkey, paths = job
+        res_map = _run_cli_batch(
+            gguf,
+            paths,
+            vocab_list=list(vkey) if vkey else None,
+            threads=threads_per_worker,
+            cli_bin=cli_bin,
+        )
+        return vkey, res_map
+
+    results_by_vocab: Dict[Tuple[str, ...], Dict[str, str]] = {}
+    max_w = max(1, min(int(n_workers), len(batch_jobs)))
+    if max_w <= 1:
+        for job in batch_jobs:
+            vkey, res_map = _run_job(job)
+            results_by_vocab[vkey] = res_map
+    else:
+        with ThreadPoolExecutor(max_workers=max_w) as ex:
+            for vkey, res_map in ex.map(_run_job, batch_jobs):
+                results_by_vocab[vkey] = res_map
+
+    n = len(normalized)
+    h0_hits = 0
+    hp_hits = 0
+    ft_hits = 0
+    for wp_s, nm, pos_key, neg_key in normalized:
         nm_ns = re.sub(r"\s+", "", nm).lower()
-        neg_ns = [re.sub(r"\s+", "", d).lower() for d in negs]
+        neg_ns = [re.sub(r"\s+", "", d).lower() for d in neg_key]
+        h0 = re.sub(r"\s+", "", results_by_vocab.get((), {}).get(wp_s, "")).lower()
+        hp = re.sub(r"\s+", "", results_by_vocab.get(pos_key, {}).get(wp_s, "")).lower()
+        hn = re.sub(r"\s+", "", results_by_vocab.get(neg_key, {}).get(wp_s, "")).lower()
+        if nm_ns in h0:
+            h0_hits += 1
+        if nm_ns in hp:
+            hp_hits += 1
+        if any(d in hn for d in neg_ns):
+            ft_hits += 1
 
-        def _call(vocab_list: List[str] | None) -> str:
-            cmd = [CLI_BIN, "-m", gguf, "--threads", "2", "-l", "ko", "--style", "clean", "--timestamps", "none", "-q"]
-            if vocab_list:
-                cmd += ["--vocabulary", ", ".join(vocab_list)]
-            cmd.append(str(wp))
-            r = subprocess.run(cmd, capture_output=True, text=True)
-            m = re.search(r"text:\s*(.*)", r.stdout)
-            return m.group(1).strip() if m else ""
-
-        h0 = re.sub(r"\s+", "", _call(None)).lower()
-        hp = re.sub(r"\s+", "", _call([nm] + negs)).lower()
-        hn = re.sub(r"\s+", "", _call(negs)).lower()
-        hit0 = 1 if nm_ns in h0 else 0
-        hitp = 1 if nm_ns in hp else 0
-        ftr = 1 if any(d in hn for d in neg_ns) else 0
-        return hit0, hitp, ftr
-
-    with ThreadPoolExecutor(max_workers=4) as ex:
-        res = list(ex.map(_run_one, wav_items))
-    n = len(res)
-    h0 = sum(x[0] for x in res)
-    hp = sum(x[1] for x in res)
-    ft = sum(x[2] for x in res)
+    denom = max(1, n)
     return {
         "n_clips": n,
-        "zero_hint_hits": h0,
-        "zero_hint_recall_pct": round(100.0 * h0 / n, 2),
-        "biased_hits": hp,
-        "biased_recall_pct": round(100.0 * hp / n, 2),
-        "gain_pp": round(100.0 * (hp - h0) / n, 2),
-        "ftr_hits": ft,
-        "ftr_pct": round(100.0 * ft / n, 2),
+        "cli_spawns": len(batch_jobs),
+        "zero_hint_hits": h0_hits,
+        "zero_hint_recall_pct": round(100.0 * h0_hits / denom, 2),
+        "biased_hits": hp_hits,
+        "biased_recall_pct": round(100.0 * hp_hits / denom, 2),
+        "gain_pp": round(100.0 * (hp_hits - h0_hits) / denom, 2),
+        "ftr_hits": ft_hits,
+        "ftr_pct": round(100.0 * ft_hits / denom, 2),
     }
 
 
 def main() -> int:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--vocab-mode", choices=("pooled", "per-clip"), default="pooled")
+    ap.add_argument("--workers", type=int, default=4)
+    ap.add_argument("--threads", type=int, default=2)
+    args = ap.parse_args()
+
     tmp = Path(tempfile.mkdtemp(prefix="v512_lineup_bench_"))
     speed_wavs = [(tag, tmp / f"{tag}.wav", prep_wav16(resolve_clip(p, "x1c_hex_0087"), tmp / f"{tag}.wav")) for tag, p in SPEED_CLIPS]
 
@@ -155,17 +324,32 @@ def main() -> int:
         if ln.strip()
     ]
     all_names = [str((r.get("target_names") or [r.get("target_name")])[0]) for r in g5_rows]
-    vocab_items: List[Tuple[Path, str, List[str]]] = []
+    prep_jobs: List[Tuple[int, str, Path, str]] = []
     for i in range(0, len(g5_rows), 4):
         r = g5_rows[i]
-        ap = r["audio_path"]
-        if not os.path.isabs(ap):
-            ap = os.path.join("/data/koasr_vnext", ap)
-        wp = tmp / f"g5_{i:03d}.wav"
-        prep_wav16(ap, wp)
-        nm = all_names[i]
-        negs = [all_names[(i + k * 7 + 3) % len(all_names)] for k in range(1, 20) if all_names[(i + k * 7 + 3) % len(all_names)] != nm][:19]
-        vocab_items.append((wp, nm, negs))
+        ap_path = r["audio_path"]
+        if not os.path.isabs(ap_path):
+            ap_path = os.path.join("/data/koasr_vnext", ap_path)
+        prep_jobs.append((i, ap_path, tmp / f"g5_{i:03d}.wav", all_names[i]))
+
+    def _prep_one(job: Tuple[int, str, Path, str]) -> Tuple[int, Path, str]:
+        idx, src_p, dst_p, nm = job
+        prep_wav16(src_p, dst_p)
+        return idx, dst_p, nm
+
+    prep_workers = min(len(prep_jobs), os.cpu_count() or 4)
+    with ThreadPoolExecutor(max_workers=max(1, prep_workers)) as ex:
+        prepared = list(ex.map(_prep_one, prep_jobs))
+
+    if args.vocab_mode == "pooled":
+        vocab_items: List[Tuple[Any, ...]] = list(
+            build_pooled_vocab_items([(wp, nm) for _, wp, nm in prepared], all_names, pool_size=20)
+        )
+    else:
+        vocab_items = []
+        for i, wp, nm in prepared:
+            negs = [all_names[(i + k * 7 + 3) % len(all_names)] for k in range(1, 20) if all_names[(i + k * 7 + 3) % len(all_names)] != nm][:19]
+            vocab_items.append((wp, nm, negs))
 
     out: Dict[str, object] = {"models": {}}
     for key, label, gguf_str, lic, arch, qtype in MODELS:
@@ -178,7 +362,12 @@ def main() -> int:
         tot_cpu = sum(v["cpu_s"] for v in runs.values())
         peak_rss = max(v["rss_mib"] for v in runs.values())
         t0 = time.time()
-        vocab_res = bench_cpp_vocabulary_60(gguf_str, vocab_items)
+        vocab_res = bench_cpp_vocabulary_60(
+            gguf_str,
+            vocab_items,
+            n_workers=args.workers,
+            threads_per_worker=args.threads,
+        )
         entry = {
             "label": label,
             "gguf_path": gguf_str,
